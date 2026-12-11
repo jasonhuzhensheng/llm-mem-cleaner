@@ -75,3 +75,13 @@ X: [@HUZHENSHENG](https://x.com/HUZHENSHENG) — follow for updates and feedback
 - Quitting apps tries a normal quit first and force-quits after 5 seconds; unsaved work may be lost.
 - One-click cache cleaning permanently deletes the contents of `~/Library/Caches/*` (except `com.apple.*`) plus Xcode DerivedData, npm, pip, uv and Gradle caches. Models are never touched by it.
 - Changing system daemons, the GPU limit or network settings prompts for an administrator password.
+
+## MCP (for Claude)
+
+`LLMMemCleaner --mcp` runs the app as an MCP server over stdio (name `memclean`), without opening the menu bar UI.
+Tools: `memory_overview`, `list_processes`, `list_llm`, `list_reclaimable` (read-only), and `free_memory` / `terminate_process`
+(preview by default; pass `confirm: true` to act). Connect it with:
+
+```bash
+claude mcp add -s user memclean -- ~/Applications/LLMMemCleaner.app/Contents/MacOS/LLMMemCleaner --mcp
+```

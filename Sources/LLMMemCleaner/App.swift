@@ -3,6 +3,14 @@ import ServiceManagement
 import SwiftUI
 
 @main
+enum Entry {
+    static func main() {
+        // Before SwiftUI builds anything (MonitorModel, menu bar item): `--mcp` never returns.
+        McpBridge.runIfRequested()
+        LLMMemCleanerApp.main()
+    }
+}
+
 struct LLMMemCleanerApp: App {
     @State private var model = MonitorModel()
 
