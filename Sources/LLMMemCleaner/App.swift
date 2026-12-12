@@ -148,6 +148,11 @@ final class MonitorModel {
 
     init() {
         updateMenuImage()
+        // The login item belongs to the bundle's path; after a rename or move, register the new one.
+        if UserDefaults.standard.bool(forKey: Self.launchAtLoginKey), !launchAtLogin,
+           !CommandLine.arguments.contains("--screenshots"), !CommandLine.arguments.contains("--mcp") {
+            setLaunchAtLogin(true)
+        }
         let t = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
@@ -559,8 +564,11 @@ final class MonitorModel {
     }
 
     /// Registers the app itself as a login item (shows up under System Settings → Login Items).
+    static let launchAtLoginKey = "launchAtLoginWanted"
+
     func setLaunchAtLogin(_ on: Bool) {
         loginItemError = nil
+        UserDefaults.standard.set(on, forKey: Self.launchAtLoginKey)
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {

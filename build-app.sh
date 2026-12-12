@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 # -Osize: this app is UI/syscall-bound, so smaller code beats aggressive inlining. dead_strip drops unused code.
 VERSION=$(cat VERSION)
 swift build -c release -Xswiftc -Osize -Xlinker -dead_strip
-APP=build/LLMMemCleaner.app
+APP="build/AI内存.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"  # regenerate with: swift scripts/make-icon.swift
@@ -15,7 +15,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>LLM Mem Cleaner</string>
+  <key>CFBundleName</key><string>AI内存</string>
+  <key>CFBundleDisplayName</key><string>AI内存</string>
   <key>CFBundleIdentifier</key><string>local.llm-mem-cleaner</string>
   <key>CFBundleExecutable</key><string>LLMMemCleaner</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
@@ -32,8 +33,8 @@ echo "Built $APP"
 if [[ "$1" == "--install" ]]; then
   pkill -x LLMMemCleaner || true
   mkdir -p ~/Applications
-  rm -rf ~/Applications/LLMMemCleaner.app
+  rm -rf ~/Applications/LLMMemCleaner.app "$HOME/Applications/AI内存.app"  # old name too
   cp -R "$APP" ~/Applications/
-  open ~/Applications/LLMMemCleaner.app
-  echo "Installed to ~/Applications/LLMMemCleaner.app"
+  open "$HOME/Applications/AI内存.app"
+  echo "Installed to ~/Applications/AI内存.app"
 fi

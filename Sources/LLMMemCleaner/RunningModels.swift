@@ -288,16 +288,25 @@ enum RunningModels {
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir) else { return nil }
         if !isDir.boolValue {
-            return (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? UInt64) ?? nil
+            return size(path)
         }
         let files = (try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []
-        return files.reduce(0) { sum, f in
-            sum + ((try? FileManager.default.attributesOfItem(atPath: path + "/" + f)[.size] as? UInt64) ?? 0)
-        }
+        return files.reduce(0) { $0 + (size(path + "/" + $1) ?? 0) }
+    }
+
+    /// Follows symlinks: Hugging Face snapshots are links into the cache's blobs folder.
+    private static func size(_ path: String) -> UInt64? {
+        let real = (path as NSString).resolvingSymlinksInPath
+        return (try? FileManager.default.attributesOfItem(atPath: real)[.size] as? UInt64) ?? nil
     }
 
     /// "…/Qwen3.8-Flash-Next-MLX-4.7bpw" or "…/model-Q4_K_M.gguf" → readable name.
     static func prettyModelName(_ path: String) -> String {
+        // Hugging Face cache: …/models--org--name/snapshots/<commit> → "name".
+        let parts = path.split(separator: "/")
+        if let i = parts.lastIndex(of: "snapshots"), i > 0, parts[i - 1].hasPrefix("models--") {
+            return parts[i - 1].components(separatedBy: "--").last ?? String(parts[i - 1])
+        }
         let last = (path as NSString).lastPathComponent
         return last.hasSuffix(".gguf") ? String(last.dropLast(5)) : last
     }

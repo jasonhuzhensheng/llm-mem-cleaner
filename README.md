@@ -1,4 +1,4 @@
-# LLM Mem Cleaner
+# AI内存（LLM Mem Cleaner）
 
 A macOS menu bar app for freeing up memory, GPU memory, disk and network before running local LLMs (Ollama, MLX, LM Studio).
 
@@ -35,7 +35,7 @@ The menu bar shows a memory-chip icon with available GB; the number turns red ab
   </tr>
 </table>
 
-Regenerate with `build/LLMMemCleaner.app/Contents/MacOS/LLMMemCleaner --screenshots <dir> [light|dark] [zh|en]`.
+Regenerate with `"build/AI内存.app/Contents/MacOS/LLMMemCleaner" --screenshots <dir> [light|dark] [zh|en]`.
 
 ## Features / 功能
 
@@ -57,7 +57,7 @@ UI in Chinese and English (picker at the bottom of the panel).
 Requires macOS 14+ and Xcode command line tools.
 
 ```bash
-./build-app.sh            # builds build/LLMMemCleaner.app
+./build-app.sh            # builds build/AI内存.app
 ./build-app.sh --install  # also installs to ~/Applications and launches it
 ./release.sh "notes"      # bump VERSION first; publishes a GitHub release the app auto-updates from
 ```
@@ -83,5 +83,5 @@ Tools: `memory_overview`, `list_processes`, `list_llm`, `list_reclaimable` (read
 (preview by default; pass `confirm: true` to act). Connect it with:
 
 ```bash
-claude mcp add -s user memclean -- ~/Applications/LLMMemCleaner.app/Contents/MacOS/LLMMemCleaner --mcp
+claude mcp add -s user memclean -- "$HOME/Applications/AI内存.app/Contents/MacOS/LLMMemCleaner" --mcp
 ```

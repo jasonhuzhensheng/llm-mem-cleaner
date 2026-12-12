@@ -17,8 +17,8 @@ enum McpBridge {
         L10n.current = .zh
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
         let t = Thread {
-            McpKit.serve(name: name, title: "LLMMemCleaner 内存清理", version: version, instructions: """
-                本机内存清理工具 LLMMemCleaner：查看内存占用（总量、压力、按应用/进程排行、本地大模型占用），\
+            McpKit.serve(name: name, title: "AI内存", version: version, instructions: """
+                本机内存清理工具「AI内存」（原 LLMMemCleaner）：查看内存占用（总量、压力、按应用/进程排行、本地大模型占用），\
                 找出可以释放的内存并执行。先调 memory_overview 看整体；想腾内存时调 list_reclaimable 拿到可释放项的 id，\
                 再用 free_memory 先预览、带 confirm: true 才执行。单个进程用 terminate_process（同样先预览）。
                 """, tools: tools)

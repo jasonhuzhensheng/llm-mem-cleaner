@@ -7,6 +7,6 @@ VERSION=$(cat VERSION)
 ./build-app.sh
 ZIP=build/LLMMemCleaner-$VERSION.zip
 rm -f "$ZIP"
-ditto -c -k --keepParent build/LLMMemCleaner.app "$ZIP"
-gh release create "v$VERSION" "$ZIP" --title "LLM Mem Cleaner $VERSION" --notes "${1:-LLM Mem Cleaner $VERSION}"
+ditto -c -k --keepParent "build/AI内存.app" "$ZIP"
+gh release create "v$VERSION" "$ZIP" --title "AI内存 $VERSION" --notes "${1:-AI内存 $VERSION}"
 echo "Released v$VERSION"

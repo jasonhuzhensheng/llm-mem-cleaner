@@ -119,7 +119,7 @@ struct AboutView: View {
                     .resizable().interpolation(.high)
                     .frame(width: 44, height: 36)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("LLM Mem Cleaner").font(.title2.bold())
+                    Text(tr("AI内存", "AI Memory")).font(.title2.bold())
                     Text(tr("版本 \(version)", "Version \(version)")).font(.caption).foregroundStyle(.secondary)
                 }
             }
