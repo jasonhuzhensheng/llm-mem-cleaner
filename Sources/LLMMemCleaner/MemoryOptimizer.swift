@@ -113,11 +113,13 @@ enum MemoryOptimizer {
         for m in models where !m.pids.contains(where: { Protected.isProtected(pid: pid_t($0)) }) {
             let (isIdle, state) = idle(m.pids.map(pid_t.init))
             let label = m.engine ?? m.runtime.rawValue
+            // An app's own backend (本地搜索) stops that app's features: only when the user picks it.
+            let owned = m.ownerApp.map { tr("属于「\($0)」，结束后它要重启才能用 · ", "Part of \($0); it needs a restart afterwards · ") } ?? ""
             out.append(OptimizeCandidate(
                 id: "model|" + m.id, title: m.name,
-                detail: tr("\(label) 加载的模型 · \(state)", "Model loaded by \(label) · \(state)"),
+                detail: owned + tr("\(label) 加载的模型 · \(state)", "Model loaded by \(label) · \(state)"),
                 memory: m.memory ?? m.fileSize ?? 0, action: .unloadModel(m),
-                recommended: isIdle, automatic: isIdle))
+                recommended: isIdle, automatic: isIdle && m.ownerApp == nil))
         }
         let loadedRuntimes = Set(models.map(\.runtime))
         for s in services where !loadedRuntimes.contains(s.runtime) && s.memory >= minServiceBytes {

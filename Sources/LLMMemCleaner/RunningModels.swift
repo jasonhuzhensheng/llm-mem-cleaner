@@ -28,6 +28,8 @@ struct RunningModel: Identifiable {
     var memory: UInt64?
     var pids: [Int] = []
     var port: Int?
+    /// The app whose backend this is (本地搜索, AI作图). Stopping it breaks that app, so never automatic.
+    var ownerApp: String?
 
     var id: String { "\(runtime.rawValue)|\(unloadKey.isEmpty ? pids.map(String.init).joined(separator: ",") : unloadKey)" }
 
@@ -72,7 +74,7 @@ enum RunningModels {
                                        name: name, unloadKey: "",
                                        contextLength: p.contextLength,
                                        fileSize: p.modelPath.flatMap(fileSize),
-                                       memory: p.memory, pids: [p.pid], port: p.port))
+                                       memory: p.memory, pids: [p.pid], port: p.port, ownerApp: p.ownerName))
         }
         return result.sorted { ($0.memory ?? $0.fileSize ?? 0) > ($1.memory ?? $1.fileSize ?? 0) }
     }
