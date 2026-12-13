@@ -67,7 +67,7 @@ enum RunningModels {
         // Standalone servers (MLX-Serve, plain llama.cpp, mlx-lm): one row per process.
         let claimed = Set(result.flatMap(\.pids))
         for p in servers where !claimed.contains(p.pid) && p.runtime != .ollama && p.runtime != .lmStudio {
-            let name = p.modelPath.map { prettyModelName($0) } ?? p.executable
+            let name = p.modelPath.map { prettyModelName($0) } ?? p.ownerName ?? p.executable
             result.append(RunningModel(runtime: p.runtime, engine: p.runtime == .other ? p.executable : nil,
                                        name: name, unloadKey: "",
                                        contextLength: p.contextLength,
@@ -102,6 +102,8 @@ enum RunningModels {
         let memory: UInt64?
         /// For Ollama runners: the model name resolved from the blob digest.
         var ollamaName: String?
+        /// For a model with no weights path: the app that started the process ("本地搜索").
+        var ownerName: String?
     }
 
     private static let serverExecutables: Set<String> = ["llama-server", "mlx-serve", "llama-box", "koboldcpp", "kapitsa"]
@@ -118,10 +120,17 @@ enum RunningModels {
             let footprint = AppSampler.rusage(pid)?.ri_phys_footprint
             guard known || (footprint ?? 0) >= genericMinFootprint else { continue }
             guard let args = processArguments(Int(pid)) else { continue }
-            let model = modelArgument(args)
+            var model = modelArgument(args)
             let isLLMPython = args.contains(where: { $0.contains("mlx_lm") || $0.contains("vllm") })
-            // Custom Python engines (`server.py --model …`, `python - /path/to/model`): big and pointing at weights.
-            if isPython && !isLLMPython && !((footprint ?? 0) >= genericMinFootprint && model != nil) { continue }
+            // Custom Python engines: big and either pointing at weights (`server.py --model …`) or with an
+            // ML framework loaded (a backend that loads its model in code, e.g. SentenceTransformer).
+            var ml: (framework: String?, weights: String?) = (nil, nil)
+            if isPython && !isLLMPython {
+                guard (footprint ?? 0) >= genericMinFootprint else { continue }
+                if model == nil { ml = mappedML(pid) }
+                guard model != nil || ml.framework != nil else { continue }
+                model = model ?? ml.weights
+            }
             if !known && !(model != nil && (args.contains("serve") || flag(args, ["--port"]) != nil)) { continue }
 
             let runtime: RunningModel.Runtime =
@@ -132,10 +141,12 @@ enum RunningModels {
                 : exe == "llama-server" ? .llamaCpp
                 : exe == "kapitsa" ? .kapitsa : .other
             var proc = ServerProcess(
-                pid: Int(pid), executable: isPython ? pythonEngineName(Int(pid), args) : exe, runtime: runtime, modelPath: model,
+                pid: Int(pid), executable: isPython ? pythonEngineName(Int(pid), args, framework: ml.framework) : exe,
+                runtime: runtime, modelPath: model,
                 contextLength: flag(args, ["--ctx-size", "-c", "--context", "--max-kv-size", "--max-model-len"]).flatMap(tokenCount),
                 port: flag(args, ["--port"]).flatMap { Int($0) },
                 memory: footprint)
+            if isPython && model == nil { proc.ownerName = ownerAppName(Int(pid)) }
             if runtime == .ollama, let model { proc.ollamaName = ollamaName(forBlob: model) }
             out.append(proc)
         }
@@ -181,7 +192,7 @@ enum RunningModels {
 
     /// A Python engine's name: a known engine found beside its script, else the script's file name
     /// ("server.py") rather than "python3.12".
-    static func pythonEngineName(_ pid: Int, _ args: [String]) -> String {
+    static func pythonEngineName(_ pid: Int, _ args: [String], framework: String? = nil) -> String {
         let script = args.dropFirst().first { $0.hasSuffix(".py") }
         let cwd = workingDirectory(pid)
         var dirs: [String] = []
@@ -194,7 +205,59 @@ enum RunningModels {
         where dirs.contains(where: { FileManager.default.fileExists(atPath: ($0 as NSString).appendingPathComponent(file)) }) {
             return name
         }
-        return script.map { ($0 as NSString).lastPathComponent } ?? "Python"
+        return framework ?? script.map { ($0 as NSString).lastPathComponent } ?? "Python"
+    }
+
+    private static let mlLibraries = [("libtorch_cpu", "PyTorch"), ("libmlx", "MLX"), ("libllama", "llama.cpp"),
+                                      ("libonnxruntime", "ONNX Runtime"), ("libggml", "llama.cpp")]
+
+    /// The ML framework a process has loaded and any weights file it maps, from its memory regions.
+    static func mappedML(_ pid: Int32) -> (framework: String?, weights: String?) {
+        var framework: String?, weights: String?
+        var address: UInt64 = 0
+        let size = Int32(MemoryLayout<proc_regionwithpathinfo>.size)
+        for _ in 0..<50_000 {
+            var info = proc_regionwithpathinfo()
+            guard proc_pidinfo(pid, PROC_PIDREGIONPATHINFO, address, &info, size) == size else { break }
+            let path = withUnsafePointer(to: info.prp_vip.vip_path) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXPATHLEN)) { String(cString: $0) }
+            }
+            if !path.isEmpty {
+                let file = (path as NSString).lastPathComponent
+                if framework == nil, let hit = mlLibraries.first(where: { file.hasPrefix($0.0) }) { framework = hit.1 }
+                if weights == nil, file.hasSuffix(".safetensors") || file.hasSuffix(".gguf") { weights = path }
+                if framework != nil && weights != nil { break }
+            }
+            let next = info.prp_prinfo.pri_address + info.prp_prinfo.pri_size
+            guard next > address else { break }
+            address = next
+        }
+        return (framework, weights)
+    }
+
+    /// Terminals and editors start Python too; naming the model after them would mislead.
+    private static let launcherApps: Set<String> = ["Terminal", "iTerm2", "iTerm", "Claude", "Code", "Cursor",
+                                                    "Ghostty", "Warp", "Xcode", "PyCharm", "Zed"]
+
+    /// The app that launched a process, following parents up to the first .app bundle.
+    static func ownerAppName(_ pid: Int) -> String? {
+        var current = pid
+        for _ in 0..<8 {
+            var info = proc_bsdinfo()
+            let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+            guard proc_pidinfo(Int32(current), PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+            let parent = Int(info.pbi_ppid)
+            guard parent > 1, let path = executablePath(parent) else { return nil }
+            if let r = path.range(of: ".app/Contents/MacOS/") {
+                let bundle = Bundle(path: String(path[..<r.lowerBound]) + ".app")
+                let name = (bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+                    ?? (bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String)
+                    ?? ((String(path[..<r.lowerBound]) as NSString).lastPathComponent)
+                return launcherApps.contains(name) ? nil : name
+            }
+            current = parent
+        }
+        return nil
     }
 
     static func workingDirectory(_ pid: Int) -> String? {
