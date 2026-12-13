@@ -40,6 +40,7 @@ final class HubDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard UserDefaults.standard.bool(forKey: "MenuHubHidden"), let model = Self.model else { return true }
+        guard ReopenHere.userAskedReopen() else { return ReopenHere.handleReopen() }   // 后台 open -g 不弹窗口
         if ReopenHere.bring() { return false }
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 640),
                          styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
