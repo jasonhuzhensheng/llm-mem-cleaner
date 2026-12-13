@@ -13,18 +13,45 @@ enum Entry {
 
 struct LLMMemCleanerApp: App {
     @State private var model = MonitorModel()
+    @NSApplicationDelegateAdaptor(HubDelegate.self) private var delegate
+    /// 「菜单栏管家」把图标收进管家时写这个键（见 ~/code/menuhub）。收起后点 App 图标或从管家「打开窗口」，用普通窗口显示同一个界面。
+    @AppStorage("MenuHubHidden") private var hubHidden = false
 
     init() {
         Screenshots.runIfRequested()
     }
 
     var body: some Scene {
-        MenuBarExtra {
+        MenuBarExtra(isInserted: Binding(get: { !hubHidden }, set: { hubHidden = !$0 })) {
             ContentView(model: model)
         } label: {
             Image(nsImage: model.menuImage)
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+/// 图标收进管家后，再次打开 App 时显示一个普通窗口（在鼠标所在的屏幕和当前桌面）
+final class HubDelegate: NSObject, NSApplicationDelegate {
+    static weak var model: MonitorModel?
+    private var window: NSWindow?
+
+    func applicationDidFinishLaunching(_ n: Notification) { ReopenHere.install() }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard UserDefaults.standard.bool(forKey: "MenuHubHidden"), let model = Self.model else { return true }
+        if ReopenHere.bring() { return false }
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 640),
+                         styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        w.title = "AI内存"
+        w.identifier = NSUserInterfaceItemIdentifier("main")
+        w.isReleasedWhenClosed = false
+        w.contentView = NSHostingView(rootView: ContentView(model: model).padding(12))
+        w.center()
+        window = w
+        w.orderFront(nil)
+        ReopenHere.bring()
+        return false
     }
 }
 
@@ -147,6 +174,7 @@ final class MonitorModel {
     }
 
     init() {
+        HubDelegate.model = self
         updateMenuImage()
         // The login item belongs to the bundle's path; after a rename or move, register the new one.
         if UserDefaults.standard.bool(forKey: Self.launchAtLoginKey), !launchAtLogin,
