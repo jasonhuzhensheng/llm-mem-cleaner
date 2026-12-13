@@ -527,6 +527,7 @@ final class MonitorModel {
 
     /// Quits the chosen menu bar apps and, optionally, stops them from coming back at login.
     func clearMenuBar(_ apps: [MenuBarApp], alsoStartup: Bool) async {
+        let apps = apps.filter { !Protected.isProtected($0.app) }
         busy = true
         var startupOff = 0
         if alsoStartup {

@@ -160,6 +160,7 @@ enum McpBridge {
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size)) > 0 else { return "无法读取进程信息" }
         if info.pbi_uid != getuid() { return "不是当前用户的进程（\(name)），不允许" }
         if protectedNames.contains(name) { return "\(name) 是桌面组件，结束会让界面出问题" }
+        if Protected.isProtected(pid: pid) { return "\(name) 提供网络访问或属于 Claude，结束会让 Claude 连不上 API，不允许" }
         if ProcessOrigin.of(path: path, pid: Int(pid)) == .system { return "\(name) 是 macOS 系统进程，不允许" }
         if let app = NSRunningApplication(processIdentifier: pid),
            AppSampler.protectedBundleIDs.contains(app.bundleIdentifier ?? "") { return "\(name) 受保护" }

@@ -30,7 +30,7 @@ enum MenuBarApps {
                   !(app.bundleIdentifier ?? "").hasPrefix("com.apple.") else { return nil }
             let key = ((app.bundleIdentifier ?? "") + " " + path).lowercased()
             return MenuBarApp(app: app, memory: AppSampler.rusage(app.processIdentifier)?.ri_phys_footprint ?? 0,
-                              protected: protectedMarkers.contains(where: key.contains))
+                              protected: protectedMarkers.contains(where: key.contains) || Protected.isProtected(app))
         }
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }

@@ -12,7 +12,7 @@ struct MenuBarTab: View {
 
     var body: some View {
         let apps = model.menuBarApps
-        let chosen = apps.filter { selection.contains($0.id) }
+        let chosen = apps.filter { selection.contains($0.id) && !Protected.isProtected($0.app) }
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 BigNumber(title: tr("第三方菜单栏应用", "Third-party menu bar apps"), value: "\(apps.count)")
@@ -46,12 +46,16 @@ struct MenuBarTab: View {
                             model.menuBarSelection = s
                         }))
                         .labelsHidden().toggleStyle(.checkbox)
+                        .disabled(Protected.isProtected(a.app))
                     if let icon = a.app.icon {
                         Image(nsImage: icon).resizable().frame(width: 18, height: 18)
                     }
                     VStack(alignment: .leading, spacing: 0) {
                         Text(a.name).font(.callout)
-                        if a.protected {
+                        if Protected.isProtected(a.app) {
+                            Text(tr("网络访问或 Claude，不会清理", "Network access or Claude; never cleared"))
+                                .font(.caption2).foregroundStyle(.secondary)
+                        } else if a.protected {
                             Text(tr("安全、VPN 或输入工具，默认保留", "Security, VPN or input tool; kept by default"))
                                 .font(.caption2).foregroundStyle(.secondary)
                         }

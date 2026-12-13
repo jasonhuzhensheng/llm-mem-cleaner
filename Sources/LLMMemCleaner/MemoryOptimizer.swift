@@ -76,31 +76,27 @@ enum MemoryOptimizer {
     }
     static let toolPath = "/opt/homebrew/bin:/usr/local/bin"
 
-    /// Background processes and apps smaller than these aren't worth offering.
-    static let minProcessBytes: UInt64 = 200 << 20
-    static let minAppBytes: UInt64 = 300 << 20
+    /// Only big memory users are offered. Resident background services (daemons, agents, menu bar
+    /// apps) are never offered: they're small and other things depend on them.
+    static let minAppBytes: UInt64 = 1 << 30
+    static let minServiceBytes: UInt64 = 1 << 30
     /// Apps never pre-checked: losing them is surprising or unsafe.
-    private static let keepApps = ["1password", "bitwarden", "vpn", "kaspersky", "terminal", "iterm", "xcode"]
-    static let minServiceBytes: UInt64 = 200 << 20
+    private static let keepApps = ["1password", "bitwarden", "kaspersky", "terminal", "iterm", "xcode"]
 
     @MainActor
     static func candidates(models: [RunningModel], services: [LLMService], apps: [AppUsage],
                            tracker: IdleTracker) async -> [OptimizeCandidate] {
         let vms = await colimaVMs()
         let vmPIDs = virtualMachinePIDs()
-        let background = await BackgroundProcesses.sample(excluding: Set(apps.map(\.id)))
-            .filter { $0.kind == .own && $0.origin == .user && $0.bytes >= minProcessBytes }
-            // Helpers inside an app bundle (browser renderers etc.) belong to that app; killing them breaks it.
-            .filter { g in !g.pids.contains { executablePath(Int($0))?.contains(".app/") ?? true } }
         // The app you were in before opening this panel owns the menu bar; never touch it.
         let inUse: Set<pid_t> = Set([NSWorkspace.shared.frontmostApplication, NSWorkspace.shared.menuBarOwningApplication]
             .compactMap { $0?.processIdentifier })
-        let bigApps = apps.filter { $0.footprint >= minAppBytes && !inUse.contains($0.id) }
+        // Network access (VPN, proxy) and Claude are never touched: losing them cuts Claude off its API.
+        let bigApps = apps.filter { $0.footprint >= minAppBytes && !inUse.contains($0.id) && !Protected.isProtected($0.app) }
 
-        let llmPIDs = Set(models.flatMap(\.pids).map(pid_t.init) + services.flatMap(\.pids).map(pid_t.init))
         let appPIDs: [pid_t: [pid_t]] = Dictionary(uniqueKeysWithValues: bigApps.map { ($0.id, appProcessPIDs($0.app)) })
         let all = models.flatMap(\.pids).map(pid_t.init) + services.flatMap(\.pids).map(pid_t.init)
-            + vmPIDs + background.flatMap(\.pids) + appPIDs.values.flatMap { $0 }
+            + vmPIDs + appPIDs.values.flatMap { $0 }
 
         // Without a baseline from earlier scans, take a short one now.
         tracker.record(all)
@@ -114,7 +110,7 @@ enum MemoryOptimizer {
         }
 
         var out: [OptimizeCandidate] = []
-        for m in models {
+        for m in models where !m.pids.contains(where: { Protected.isProtected(pid: pid_t($0)) }) {
             let (isIdle, state) = idle(m.pids.map(pid_t.init))
             let label = m.engine ?? m.runtime.rawValue
             out.append(OptimizeCandidate(
@@ -141,13 +137,6 @@ enum MemoryOptimizer {
                 id: "colima|" + vm.name, title: tr("Colima 虚拟机（\(vm.name)）", "Colima VM (\(vm.name))"),
                 detail: tr("Docker 容器 · \(state)", "Docker containers · \(state)") + containers,
                 memory: memory, action: .stopColima(profile: vm.name), recommended: isIdle, automatic: isIdle))
-        }
-        for g in background where !g.pids.contains(where: llmPIDs.contains) && !g.pids.contains(where: vmPIDs.contains) {
-            let (isIdle, state) = idle(g.pids)
-            out.append(OptimizeCandidate(
-                id: "proc|" + g.name, title: g.name,
-                detail: tr("后台进程 · \(state)", "Background process · \(state)"),
-                memory: g.bytes, action: .stopProcesses(g.pids), recommended: isIdle, automatic: false))
         }
         for a in bigApps {
             let (isIdle, state) = idle(appPIDs[a.id] ?? [a.id])

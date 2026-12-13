@@ -217,7 +217,8 @@ enum StartupCleanup {
                 || program.hasPrefix("/usr/bin/python") || program.hasPrefix("/bin/") || program.hasSuffix(".sh") {
                 return s(.keep, "你自己的脚本或工具", "Your own script or tool")
             }
-            if keepMarkers.contains(where: text.contains) {
+            if keepMarkers.contains(where: text.contains)
+                || Protected.isProtected(bundleID: item.label, path: item.program ?? item.path) {
                 return s(.keep, "安全、VPN、输入法或驱动，关掉可能出问题", "Security, VPN, input or driver; risky to turn off")
             }
             if program.hasPrefix("/"), !program.hasPrefix(home + "/Library/LaunchAgents"),

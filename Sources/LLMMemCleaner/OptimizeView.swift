@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// "Crazy optimize": finds big idle models, model services, VMs, background processes and apps,
+/// "Crazy optimize": finds big idle models, model services, VMs and apps (resident services and
+/// network access are left alone),
 /// pre-checks the safe ones, and frees them in one click. Optional auto mode when memory is tight.
 struct OptimizeSection: View {
     @Bindable var model: MonitorModel
