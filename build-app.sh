@@ -26,7 +26,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
-codesign --force --sign - "$APP"
+# 用钥匙串里固定的开发证书签名：隐私权限按签名记，ad-hoc 每次重新编译 cdhash 都变、权限就丢；没有证书才退回 ad-hoc
+SIGN_ID="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk '/"Apple Development: /{print $2; exit}')}"
+xattr -cr "$APP"
+codesign --force --timestamp=none --sign "${SIGN_ID:--}" "$APP"
 echo "Built $APP"
 
 # --install: copy to ~/Applications so the login item points at a stable path.
