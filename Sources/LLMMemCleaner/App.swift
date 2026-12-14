@@ -217,16 +217,18 @@ final class MonitorModel {
         do {
             updateAvailable = try await Updater.check()
             updateStatus = updateAvailable == nil ? tr("已是最新版本", "You're up to date") : nil
-            if installIfFound, updateAvailable != nil, !panelOpen { await installUpdate() }
+            if installIfFound, updateAvailable != nil, !panelOpen { await installUpdate(auto: true) }
         } catch {
             updateStatus = tr("检查失败：", "Check failed: ") + error.localizedDescription
+            if installIfFound { ErrorReport.updateCheck(error) }  // 只报后台自动检查的
         }
     }
 
-    func installUpdate() async {
+    func installUpdate(auto: Bool = false) async {
         guard let r = updateAvailable else { return }
         installingUpdate = true
         updateStatus = await Updater.install(r)  // only returns on failure
+        if auto, let msg = updateStatus { ErrorReport.updateInstall(msg, version: r.version) }
         installingUpdate = false
     }
 
@@ -369,11 +371,13 @@ final class MonitorModel {
     }
 
     /// Runs the candidates and reports what was freed.
-    private func optimize(_ chosen: [OptimizeCandidate]) async -> String {
+    private func optimize(_ chosen: [OptimizeCandidate], auto: Bool = false) async -> String {
         optimizing = true
         let before = stats.available
         var failed: [String] = []
-        for c in chosen where !(await MemoryOptimizer.run(c)) { failed.append(c.title) }
+        var failedItems: [OptimizeCandidate] = []
+        for c in chosen where !(await MemoryOptimizer.run(c)) { failed.append(c.title); failedItems.append(c) }
+        if auto, !failedItems.isEmpty { ErrorReport.autoOptimize(failedItems) }
         try? await Task.sleep(for: .seconds(1.5))
         stats = MemoryStats.current()
         updateMenuImage()
@@ -408,7 +412,7 @@ final class MonitorModel {
         guard !auto.isEmpty else { return }
         lastAutoRun = Date()
         message = tr("内存紧张，已自动处理：", "Memory was tight; automatically handled: ")
-            + auto.map(\.title).joined(separator: tr("、", ", ")) + "。" + (await optimize(auto))
+            + auto.map(\.title).joined(separator: tr("、", ", ")) + "。" + (await optimize(auto, auto: true))
     }
 
     func stopGPUClient(_ c: GPUClient) {

@@ -85,3 +85,15 @@ Tools: `memory_overview`, `list_processes`, `list_llm`, `list_reclaimable` (read
 ```bash
 claude mcp add -s user memclean -- "$HOME/Applications/AI内存.app/Contents/MacOS/LLMMemCleaner" --mcp
 ```
+
+## 后台出错上报 / Background error reporting
+
+后台自己出的错（没人在等结果）报给 MCP 网关的统一错误队列（`~/.claude/snippets/MCP-SPEC.md` 第 11 节），反复出现的由网关交给 Claude 在 `autofix/` 分支修。代码在 `Sources/LLMMemCleaner/ErrorReport.swift`，经 `McpKit.reportError(app: "memclean", …)` 发出（10 秒内同一条只报一次，网关没开就算了）：
+
+| kind | 什么时候报 |
+|---|---|
+| 自动检查更新 | 每 6 小时的自动检查 GitHub 版本失败（超时、连不上、GitHub 403/429/5xx 标为临时错误） |
+| 自动安装更新 | 自动下载安装新版失败 |
+| 自动释放内存 | 内存紧张时自动卸载模型（Ollama / LM Studio）、停模型服务、停 Colima 没做成 |
+
+不报：经 MCP 调用直接返回给调用方的错（网关自己记）、手动点按钮出的错（界面上看得到）、取消、直接结束进程失败（多半是没权限或进程已退出）。

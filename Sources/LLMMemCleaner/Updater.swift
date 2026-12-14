@@ -18,6 +18,14 @@ enum Updater {
         let assets: [Asset]
     }
 
+    /// GitHub 回了 404 以外的非 2xx（限流 403/429、5xx 等）
+    enum CheckError: LocalizedError {
+        case http(Int)
+        var errorDescription: String? {
+            switch self { case .http(let c): return "GitHub HTTP \(c)" }
+        }
+    }
+
     static var currentVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
@@ -28,7 +36,9 @@ enum Updater {
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         let (data, response) = try await URLSession.shared.data(for: request)
         // 404 = no release published yet.
-        if (response as? HTTPURLResponse)?.statusCode == 404 { return nil }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+        if status == 404 { return nil }
+        guard (200..<300).contains(status) else { throw CheckError.http(status) }
         let r = try JSONDecoder().decode(Response.self, from: data)
         let version = r.tag_name.hasPrefix("v") ? String(r.tag_name.dropFirst()) : r.tag_name
         guard isNewer(version, than: currentVersion),
