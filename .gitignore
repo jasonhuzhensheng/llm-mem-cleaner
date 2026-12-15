@@ -1,3 +1,5 @@
 .build/
 build/
 *.app
+freezeguard/FreezeGuardProbe
+__pycache__/

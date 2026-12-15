@@ -1,0 +1,28 @@
+{
+  "dry_run": false,
+  "interval_sec": 2,
+  "blackbox_every_sec": 10,
+  "blackbox_max_mb": 30,
+  "critical_pressure_hold_sec": 6,
+  "low_free_percent": 8,
+  "low_free_hold_sec": 10,
+  "single_hog_percent": 80,
+  "single_hog_hold_sec": 30,
+  "min_kill_footprint_gb": 2,
+  "ui_stall_sec": 8,
+  "ui_min_cpu_percent": 60,
+  "restart_windowserver_after_sec": 120,
+  "cooldown_sec": 25,
+  "allow_kill_root_thirdparty": false,
+  "never_kill": [
+    "FreezeGuardProbe",
+    "loginwindow",
+    "WindowServer",
+    "kernel_task",
+    "launchd",
+    "Finder",
+    "Dock",
+    "SystemUIServer",
+    "ControlCenter"
+  ]
+}

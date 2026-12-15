@@ -9,6 +9,8 @@ APP="build/AI内存.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"  # regenerate with: swift scripts/make-icon.swift
+cp -R Resources/diskclean "$APP/Contents/Resources/"  # 磁盘清理窗口：Python 后台 + 网页界面
+rm -rf "$APP/Contents/Resources/diskclean/__pycache__"
 cp .build/release/LLMMemCleaner "$APP/Contents/MacOS/"
 strip -x "$APP/Contents/MacOS/LLMMemCleaner"  # drop local symbols (must happen before signing)
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -25,6 +27,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>MenuHubSupported</key><true/>
+  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 PLIST
 # 用钥匙串里固定的开发证书签名：隐私权限按签名记，ad-hoc 每次重新编译 cdhash 都变、权限就丢；没有证书才退回 ad-hoc

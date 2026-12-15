@@ -13,14 +13,19 @@ enum McpBridge {
     nonisolated(unsafe) private static let tracker = IdleTracker()
 
     static func runIfRequested() {
-        guard CommandLine.arguments.contains("--mcp") else { return }
+        let modes = ["--mcp", "--tool", "--tools"]   // --tool / --tools：同一套工具的命令行用法
+        guard CommandLine.arguments.contains(where: modes.contains) else { return }
         L10n.current = .zh
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
         let t = Thread {
-            McpKit.serve(name: name, title: "AI内存", version: version, instructions: """
-                本机内存清理工具「AI内存」（原 LLMMemCleaner）：查看内存占用（总量、压力、按应用/进程排行、本地大模型占用），\
+            McpKit.handleCommandLine(name: name, title: "AI内存", version: version, instructions: """
+                本机清理工具「AI内存」（原 LLMMemCleaner，已并入 AI磁盘清理 和 FreezeGuard 的窗口），管三件事：\
+                ① 内存：查看内存占用（总量、压力、按应用/进程排行、本地大模型占用），\
                 找出可以释放的内存并执行。先调 memory_overview 看整体；想腾内存时调 list_reclaimable 拿到可释放项的 id，\
-                再用 free_memory 先预览、带 confirm: true 才执行。单个进程用 terminate_process（同样先预览）。
+                再用 free_memory 先预览、带 confirm: true 才执行。单个进程用 terminate_process（同样先预览）。\
+                ② 磁盘：先用 disk_overview 看空间，scan_usage 查哪里占得多，list_cleanable 列出可清理的缓存、构建产物和大文件；\
+                用 trash_items 移到废纸篓（先预览，confirm: true 才执行，执行前先让用户确认），undo_action 可撤销。\
+                ③ 防卡死：freeze_guard_status 看守护状态，freeze_guard_events 看它结束过哪些软件、上次死机前谁在吃内存。
                 """, tools: tools)
         }
         t.stackSize = 8 << 20
@@ -34,30 +39,35 @@ enum McpBridge {
         [
             McpTool(name: "memory_overview",
                     description: "整机内存概况：总量、已用、可用、wired、压缩、交换、内存压力，外加占用最多的应用和本地大模型。约 1 秒。",
-                    properties: ["top": .integer("列出前几个应用，默认 8")]) { args in
+                    properties: ["top": .integer("列出前几个应用，默认 8")],
+                    meta: ["capability": "内存概况"]) { args in
                 .json(overview(top: args.int("top") ?? 8))
             },
             McpTool(name: "list_processes",
                     description: "按内存占用排行。应用会把它的所有辅助进程（浏览器渲染进程等）合并计算；后台进程按可执行文件名合并。返回 pid、内存（GB）、是否可由本工具结束。约 1 秒。",
                     properties: ["limit": .integer("返回条数，默认 20"),
-                                 "kind": .enumeration(["all", "apps", "background"], "只看应用、只看后台进程，或全部（默认）")]) { args in
+                                 "kind": .enumeration(["all", "apps", "background"], "只看应用、只看后台进程，或全部（默认）")],
+                    meta: ["capability": "内存排行"]) { args in
                 .json(processes(limit: args.int("limit") ?? 20, kind: args.string("kind") ?? "all"))
             },
             McpTool(name: "list_llm",
                     description: "本地大模型：已加载的模型（Ollama、LM Studio、MLX-Serve、llama.cpp、mlx-lm、Python 引擎等）及其内存、上下文长度、进程，和正在运行的模型服务。还给出按当前可用内存能放下多大的模型。",
-                    properties: [:]) { _ in
+                    properties: [:],
+                    meta: ["capability": "看本地大模型"]) { _ in
                 .json(llm())
             },
             McpTool(name: "list_reclaimable",
                     description: "列出可以释放内存的项（空闲的模型可卸载、没加载模型的模型服务、Colima 虚拟机、大的后台进程、不在前台的大应用），每项带 id、预计能省的内存、是否空闲、是否推荐，以及推荐项合计。首次调用要采样 CPU 约 3 秒判断是否空闲。只查看不执行。",
-                    properties: [:]) { _ in
+                    properties: [:],
+                    meta: ["capability": "找可释放"]) { _ in
                 .json(reclaimable())
             },
             McpTool(name: "free_memory",
                     description: "释放 list_reclaimable 给出的项：卸载模型、停止模型服务/虚拟机、结束后台进程、退出应用（先礼貌退出，5 秒后仍未退出才强制）。不带 confirm 只预览将要做什么；带 confirm: true 才执行，并返回释放前后的可用内存。退出应用可能丢未保存的内容；推荐项里有应用或大的后台进程时，先跟用户确认再执行。",
                     properties: ["ids": .stringArray("要释放的项，list_reclaimable 返回的 id（必填）"),
                                  "confirm": .boolean("true 才真正执行，默认 false（只预览）")],
-                    required: ["ids"], readOnly: false) { args in
+                    required: ["ids"], readOnly: false,
+                    meta: ["capability": "释放内存"]) { args in
                 freeMemory(ids: args.strings("ids"), confirm: args.bool("confirm") ?? false)
             },
             McpTool(name: "terminate_process",
@@ -65,11 +75,12 @@ enum McpBridge {
                     properties: ["pid": .integer("进程号，来自 list_processes"),
                                  "force": .boolean("强制结束，默认 false"),
                                  "confirm": .boolean("true 才真正执行，默认 false（只预览）")],
-                    required: ["pid"], readOnly: false) { args in
+                    required: ["pid"], readOnly: false,
+                    meta: ["capability": "结束进程"]) { args in
                 guard let pid = args.int("pid") else { return .fail("缺少 pid") }
                 return terminate(pid: pid_t(pid), force: args.bool("force") ?? false, confirm: args.bool("confirm") ?? false)
             },
-        ]
+        ] + DiskClean.tools + FreezeGuard.tools
     }
 
     // MARK: - Implementations

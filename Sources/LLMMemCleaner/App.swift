@@ -6,6 +6,7 @@ import SwiftUI
 enum Entry {
     static func main() {
         // Before SwiftUI builds anything (MonitorModel, menu bar item): `--mcp` never returns.
+        DiskClean.runTrashIfRequested()
         McpBridge.runIfRequested()
         LLMMemCleanerApp.main()
     }
@@ -31,18 +32,43 @@ struct LLMMemCleanerApp: App {
     }
 }
 
-/// 图标收进管家后，再次打开 App 时显示一个普通窗口（在鼠标所在的屏幕和当前桌面）
+/// 再次打开 App（点图标、从管家「打开窗口」）时显示一个普通窗口（在鼠标所在的屏幕和当前桌面）
 final class HubDelegate: NSObject, NSApplicationDelegate {
     static weak var model: MonitorModel?
     private var window: NSWindow?
 
-    func applicationDidFinishLaunching(_ n: Notification) { ReopenHere.install() }
+    func applicationDidFinishLaunching(_ n: Notification) {
+        ReopenHere.install()
+        // `--open <栏目>` 启动后直接打开窗口，`--open diskclean` 打开磁盘清理窗口
+        if let target = LaunchOptions.open {
+            DispatchQueue.main.async {
+                if target == "diskclean" { DiskCleanWindow.shared.show(); return }
+                if let tab = Tab(rawValue: target) { Self.model?.tab = tab }
+                self.showMain()
+            }
+        }
+    }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        guard UserDefaults.standard.bool(forKey: "MenuHubHidden"), let model = Self.model else { return true }
-        guard ReopenHere.userAskedReopen() else { return ReopenHere.handleReopen() }   // 后台 open -g 不弹窗口
-        if ReopenHere.bring() { return false }
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 640),
+        // 后台 open -g 不弹窗口
+        guard ReopenHere.userAskedReopen() else {
+            // 点图标时激活有时晚一步到：稍后再看一次，真被激活了才显示
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { if NSApp.isActive { self.showMain() } }
+            return false
+        }
+        showMain()
+        return false
+    }
+
+    /// 主窗口只有一个：没有就建，关掉了就重新显示，都放到当前屏幕
+    private func showMain() {
+        if let window {
+            if window.isMiniaturized { window.deminiaturize(nil) } else { window.makeKeyAndOrderFront(nil) }
+            ReopenHere.bring(userAsked: true)
+            return
+        }
+        guard let model = Self.model else { return }
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: panelWidth, height: 640),
                          styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         w.title = "AI内存"
         w.identifier = NSUserInterfaceItemIdentifier("main")
@@ -50,15 +76,30 @@ final class HubDelegate: NSObject, NSApplicationDelegate {
         w.contentView = NSHostingView(rootView: ContentView(model: model).padding(12))
         w.center()
         window = w
-        w.orderFront(nil)
-        ReopenHere.bring()
-        return false
+        w.makeKeyAndOrderFront(nil)
+        ReopenHere.bring(userAsked: true)
     }
 }
 
+enum LaunchOptions {
+    /// `--open <栏目>`：开发测试时用（配合 ugreen run）。这样启动的不碰登录项、不自动更新、不自动清内存，
+    /// 免得测试版和正式安装的那份抢着做。
+    static let open: String? = {
+        let a = CommandLine.arguments
+        guard let i = a.firstIndex(of: "--open"), i + 1 < a.count else { return nil }
+        return a[i + 1]
+    }()
+}
+
+/// 面板宽度：放得下 9 个栏目
+let panelWidth: CGFloat = 500
+
 enum Tab: String, CaseIterable, Identifiable {
-    case memory, models, cpu, gpu, disk, network, startup, menuBar
+    case memory, models, cpu, gpu, disk, network, startup, menuBar, freezeGuard
     var id: String { rawValue }
+
+    /// 没装防卡死守护的 Mac 不显示那一栏
+    static let shown = allCases.filter { $0 != .freezeGuard || FreezeGuard.installed }
 
     var title: String {
         switch self {
@@ -70,6 +111,7 @@ enum Tab: String, CaseIterable, Identifiable {
         case .network: tr("网络", "Network")
         case .startup: tr("启动项", "Startup")
         case .menuBar: tr("菜单栏", "Menu")
+        case .freezeGuard: tr("防卡死", "Guard")
         }
     }
 }
@@ -169,6 +211,11 @@ final class MonitorModel {
     private(set) var menuImage = NSImage()
     private var menuImageKey = ""
 
+    // 防卡死守护：面板上的状态只在打开那一栏时读；图标角标每 30 秒看一次
+    var freeze: FreezeGuard.Snapshot?
+    private var freezeBadge = FreezeGuard.Badge.none
+    private var lastFreezeCheck = Date.distantPast
+
     /// Set by the panel; while false only memory is sampled.
     var panelOpen = false {
         didSet { if panelOpen && !oldValue { sampleDetails() } }
@@ -179,7 +226,8 @@ final class MonitorModel {
         updateMenuImage()
         // The login item belongs to the bundle's path; after a rename or move, register the new one.
         if UserDefaults.standard.bool(forKey: Self.launchAtLoginKey), !launchAtLogin,
-           !CommandLine.arguments.contains("--screenshots"), !CommandLine.arguments.contains("--mcp") {
+           !CommandLine.arguments.contains("--screenshots"), !CommandLine.arguments.contains("--mcp"),
+           LaunchOptions.open == nil {
             setLaunchAtLogin(true)
         }
         let t = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
@@ -202,6 +250,11 @@ final class MonitorModel {
             updateMenuImage()
         }
         if panelOpen { sampleDetails() }
+        if FreezeGuard.installed, Date().timeIntervalSince(lastFreezeCheck) >= 30 {
+            lastFreezeCheck = Date()
+            Task { freezeBadge = await FreezeGuard.badge(); updateMenuImage() }
+        }
+        guard LaunchOptions.open == nil else { return }
         if autoOptimize { Task { await autoOptimizeIfNeeded() } }
         if autoUpdate, Date().timeIntervalSince(lastUpdateCheck) >= Self.updateInterval,
            !CommandLine.arguments.contains("--screenshots") {
@@ -235,10 +288,11 @@ final class MonitorModel {
     private func updateMenuImage() {
         let usedFrac = stats.total > 0 ? Double(stats.used) / Double(stats.total) : 0
         let text = "\(stats.available / GB)"
-        let key = "\(text)|\(usedFrac > 0.95)"
+        let key = "\(text)|\(usedFrac > 0.95)|\(freezeBadge)"
         guard key != menuImageKey else { return }
         menuImageKey = key
-        menuImage = memoryChipImage(text: text, usedFraction: usedFrac)
+        menuImage = memoryChipImage(text: text, usedFraction: usedFrac,
+                                    dot: freezeBadge == .killed ? .systemRed : freezeBadge == .down ? .systemOrange : nil)
     }
 
     private func sampleDetails() {
@@ -270,6 +324,7 @@ final class MonitorModel {
         case .menuBar:
             menuBarApps = MenuBarApps.scan()
             if startupItems == nil { await reloadStartupItems() }
+        case .freezeGuard: freeze = await FreezeGuard.snapshot()
         case .disk where ollamaInstalled == nil: ollamaInstalled = await Ollama.installedModels()
         default: break
         }
@@ -486,6 +541,17 @@ final class MonitorModel {
         await Ollama.delete(name)
         ollamaInstalled = await Ollama.installedModels()
         volume = VolumeInfo.root()
+        busy = false
+    }
+
+    // MARK: 防卡死
+
+    func setFreezeDryRun(_ on: Bool) async {
+        busy = true
+        if !(await FreezeGuard.setDryRun(on)) {
+            message = tr("未修改（已取消或无权限）", "Not changed (cancelled or not permitted)")
+        }
+        freeze = await FreezeGuard.snapshot()
         busy = false
     }
 

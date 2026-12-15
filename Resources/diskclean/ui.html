@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 磁盘清理</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#1d2330;--muted:#6b7280;--line:#e5e7eb;--accent:#2563eb;
+  --del:#dc2626;--del-bg:#fef2f2;--mov:#2563eb;--mov-bg:#eff6ff;--keep:#16a34a;--keep-bg:#f0fdf4}
+@media (prefers-color-scheme:dark){:root{--bg:#111318;--card:#1a1d24;--fg:#e6e8ec;--muted:#9aa1ad;--line:#2b2f38;
+  --accent:#60a5fa;--del:#f87171;--del-bg:#2a1717;--mov:#60a5fa;--mov-bg:#152033;--keep:#4ade80;--keep-bg:#132418}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 16px 110px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--muted);margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.bar{height:10px;border-radius:6px;background:var(--line);overflow:hidden;margin:8px 0 4px}
+.bar>div{height:100%;background:var(--accent)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+label{color:var(--muted)}
+input[type=text],input[type=number],select{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit}
+input[type=text]{flex:1;min-width:240px}
+button{border:0;border-radius:8px;padding:7px 14px;font:inherit;cursor:pointer;background:var(--line);color:var(--fg)}
+button.primary{background:var(--accent);color:#fff}
+button.del{background:var(--del);color:#fff}
+button.mov{background:var(--mov);color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+.status{color:var(--muted);margin-top:8px;min-height:20px}
+.err{color:var(--del)}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.chip{border:1px solid var(--line);border-radius:999px;padding:4px 12px;cursor:pointer;background:var(--card)}
+.chip.on{border-color:var(--accent);color:var(--accent);font-weight:600}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:500;font-size:12px;cursor:pointer;white-space:nowrap}
+td.hide-sm{white-space:nowrap}
+td.size{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600}
+.path{color:var(--muted);font-size:12px;word-break:break-all}
+.name{font-weight:500;word-break:break-all}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:6px;white-space:nowrap}
+.t-delete{background:var(--del-bg);color:var(--del)}.t-move{background:var(--mov-bg);color:var(--mov)}.t-keep{background:var(--keep-bg);color:var(--keep)}
+.reason{font-size:12px;color:var(--muted);margin-top:2px}
+.link{color:var(--accent);cursor:pointer;font-size:12px}
+.foot{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:12px 16px}
+.foot .row{max-width:1180px;margin:0 auto}
+.grow{flex:1}
+.empty{text-align:center;color:var(--muted);padding:40px 0}
+@media (max-width:700px){.hide-sm{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>AI 磁盘清理</h1>
+  <div class="sub">找出占空间的大文件和缓存，让本机 AI 判断哪些能删、哪些该挪到外置盘。删除 = 移到废纸篓，移动可随时撤销。</div>
+
+  <div class="card">
+    <div class="row"><b>本机磁盘</b><span class="grow"></span><span id="diskText"></span></div>
+    <div class="bar"><div id="diskBar" style="width:0"></div></div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <label>扫描目录</label><input type="text" id="roots" placeholder="多个用英文逗号分隔">
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label>文件大于</label><input type="number" id="minMb" value="200" min="10" style="width:80px"><label>MB</label>
+      <label><input type="checkbox" id="junk" checked> 包含缓存 / 构建产物 / 日志</label>
+      <span class="grow"></span>
+      <button class="primary" id="scanBtn">开始扫描</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label>AI 模型</label><select id="model"></select>
+      <label>外置盘</label><select id="disk"></select>
+      <span class="grow"></span>
+      <button id="aiBtn">AI 分析全部</button>
+    </div>
+    <div class="status" id="status"></div>
+    <div class="status err" id="error"></div>
+  </div>
+
+  <div class="card">
+    <div class="chips" id="chips"></div>
+    <table>
+      <thead><tr>
+        <th style="width:28px"><input type="checkbox" id="all"></th>
+        <th data-sort="name">文件</th>
+        <th data-sort="size">大小</th>
+        <th data-sort="category" class="hide-sm">类别</th>
+        <th data-sort="age" class="hide-sm">未使用</th>
+        <th data-sort="ai">AI 建议</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="empty" id="empty">点「开始扫描」找出占空间的文件</div>
+  </div>
+
+  <div class="card">
+    <div class="row"><b>操作记录</b><span class="grow"></span><span class="link" id="logToggle">展开</span></div>
+    <div id="log" style="display:none;margin-top:10px"></div>
+  </div>
+</div>
+
+<div class="foot"><div class="row">
+  <span id="selText">未选择</span><span class="grow"></span>
+  <button id="pickAi">勾选 AI 建议项</button>
+  <button class="mov" id="moveBtn" disabled>移到外置盘</button>
+  <button class="del" id="trashBtn" disabled>移到废纸篓</button>
+</div></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let items = [], selected = new Set(), filter = 'all', sortKey = 'size', sortDir = -1, busy = false, info = {};
+const ACT = {delete:'建议删除', move:'建议移走', keep:'建议保留'};
+
+function human(n){const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<4){n/=1024;i++}return (i?n.toFixed(1):n)+' '+u[i]}
+function days(it){return Math.floor((Date.now()/1000-Math.max(it.mtime,it.atime))/86400)}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+async function api(path, body){
+  const r = await fetch(path, body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : {});
+  const j = await r.json(); if(!r.ok) throw new Error(j.error||r.status); return j;
+}
+
+async function loadInfo(){
+  info = await api('/api/info');
+  $('roots').value = info.home;
+  $('model').innerHTML = info.models.map(m=>`<option>${esc(m)}</option>`).join('') + '<option value="">不用 AI（仅规则）</option>';
+  $('disk').innerHTML = info.external.length
+    ? info.external.map(d=>`<option value="${esc(d.path)}">${esc(d.name)}（剩 ${human(d.free)}）</option>`).join('')
+    : '<option value="">未检测到外置盘</option>';
+}
+
+function shown(){
+  let list = items.filter(it => filter==='all' || (filter==='none' ? !it.ai : it.ai && it.ai.action===filter));
+  const val = it => sortKey==='size'?it.size : sortKey==='age'?days(it) : sortKey==='ai'?(it.ai?it.ai.action:'~') : (it[sortKey]||'');
+  return list.sort((a,b)=> (val(a)>val(b)?1:val(a)<val(b)?-1:0)*sortDir);
+}
+
+function render(){
+  const sum = a => items.filter(it=>it.ai&&it.ai.action===a).reduce((s,it)=>s+it.size,0);
+  const cnt = a => items.filter(it=>it.ai&&it.ai.action===a).length;
+  const chips = [['all',`全部 ${items.length} 项 · ${human(items.reduce((s,it)=>s+it.size,0))}`],
+    ['delete',`可删除 ${cnt('delete')} · ${human(sum('delete'))}`],
+    ['move',`可移走 ${cnt('move')} · ${human(sum('move'))}`],
+    ['keep',`保留 ${cnt('keep')}`],
+    ['none',`未分析 ${items.filter(it=>!it.ai).length}`]];
+  $('chips').innerHTML = chips.map(([k,t])=>`<span class="chip ${filter===k?'on':''}" data-f="${k}">${t}</span>`).join('');
+  const list = shown();
+  $('empty').style.display = items.length ? 'none' : 'block';
+  $('rows').innerHTML = list.map(it=>`<tr>
+    <td><input type="checkbox" data-id="${it.id}" ${selected.has(it.id)?'checked':''}></td>
+    <td><div class="name">${it.is_dir?'📁 ':''}${esc(it.name)}</div>
+        <div class="path">${esc(it.path.replace(info.home,'~'))} <span class="link" data-reveal="${it.id}">在 Finder 中显示</span></div></td>
+    <td class="size">${human(it.size)}</td>
+    <td class="hide-sm">${esc(it.category)}</td>
+    <td class="hide-sm">${days(it)} 天</td>
+    <td>${it.ai ? `<span class="tag t-${it.ai.action}">${ACT[it.ai.action]} ${Math.round(it.ai.confidence*100)}%</span>
+        <div class="reason">${esc(it.ai.reason)}${it.ai.by==='rule'?'（规则）':''}</div>`
+      : `<div class="reason">${esc(it.hint)}</div>`}</td></tr>`).join('');
+  const selItems = items.filter(it=>selected.has(it.id));
+  $('selText').textContent = selItems.length ? `已选 ${selItems.length} 项，共 ${human(selItems.reduce((s,it)=>s+it.size,0))}` : '未选择';
+  $('moveBtn').disabled = busy || !selItems.length || !$('disk').value;
+  $('trashBtn').disabled = busy || !selItems.length;
+  $('scanBtn').disabled = $('aiBtn').disabled = busy;
+  $('aiBtn').disabled = busy || !items.length;
+}
+
+async function poll(){
+  try{
+    const s = await api('/api/status');
+    const wasBusy = busy;
+    busy = s.scanning || s.analyzing || s.busy;
+    const ids = new Set(s.items.map(i=>i.id));
+    selected.forEach(id=>{ if(!ids.has(id)) selected.delete(id) });
+    items = s.items;
+    $('status').textContent = s.scanning ? `${s.progress}（已发现 ${items.length} 项）` : s.analyzing ? s.ai_progress : s.busy ? s.action_progress
+      : [s.progress, s.ai_progress, s.action_progress].filter(Boolean).join(' · ');
+    $('error').textContent = s.error;
+    const d = s.disk; $('diskText').textContent = `已用 ${human(d.used)} / ${human(d.total)}，剩余 ${human(d.free)}`;
+    $('diskBar').style.width = (d.used/d.total*100).toFixed(1)+'%';
+    render();
+    if(wasBusy && !busy){ loadLog(); loadInfo().then(render) }
+  }catch(e){ $('error').textContent = '连接不上后台：'+e.message }
+  setTimeout(poll, busy ? 700 : 2500);
+}
+
+async function loadLog(){
+  const rows = await api('/api/log');
+  $('log').innerHTML = rows.length ? `<table>${rows.map(r=>`<tr>
+    <td style="white-space:nowrap">${new Date(r.time*1000).toLocaleString()}</td>
+    <td>${r.action==='move'?'移到外置盘':'移到废纸篓'}</td>
+    <td><div class="path">${esc(r.src)}<br>→ ${esc(r.dest)}</div></td>
+    <td class="size">${human(r.size)}</td>
+    <td>${r.undone?'已撤销':`<span class="link" data-undo="${r.id}">撤销</span>`}</td></tr>`).join('')}</table>`
+    : '<div class="reason">还没有操作</div>';
+}
+
+async function run(path, body){ try{ await api(path, body); busy = true; render() }catch(e){ alert(e.message) } }
+
+$('scanBtn').onclick = () => { selected.clear(); run('/api/scan', {roots:$('roots').value.split(',').map(s=>s.trim()).filter(Boolean), min_mb:+$('minMb').value, junk:$('junk').checked}) };
+$('aiBtn').onclick = () => { const ids = (selected.size ? [...selected] : shown().map(i=>i.id)); run('/api/analyze', {ids, model:$('model').value}) };
+$('pickAi').onclick = () => { selected.clear(); items.forEach(it=>{ if(it.ai && it.ai.action!=='keep' && (filter==='all'||filter===it.ai.action)) selected.add(it.id) }); render() };
+$('moveBtn').onclick = () => {
+  const sel = items.filter(it=>selected.has(it.id)), total = sel.reduce((s,it)=>s+it.size,0);
+  if(confirm(`把 ${sel.length} 项（${human(total)}）移到外置盘「${$('disk').selectedOptions[0].text}」的 磁盘清理归档 文件夹？\n先复制核对，再删原件；可在操作记录里撤销。`))
+    run('/api/action', {ids:[...selected], action:'move', disk:$('disk').value});
+};
+$('trashBtn').onclick = () => {
+  const sel = items.filter(it=>selected.has(it.id)), keep = sel.filter(it=>!it.ai||it.ai.action!=='delete');
+  let msg = `把 ${sel.length} 项（${human(sel.reduce((s,it)=>s+it.size,0))}）移到废纸篓？`;
+  if(keep.length) msg += `\n\n注意：其中 ${keep.length} 项 AI 没有建议删除：\n` + keep.slice(0,8).map(it=>'· '+it.name).join('\n');
+  if(confirm(msg)) run('/api/action', {ids:[...selected], action:'trash'});
+};
+$('all').onchange = e => { shown().forEach(it=> e.target.checked ? selected.add(it.id) : selected.delete(it.id)); render() };
+$('disk').onchange = render;
+$('logToggle').onclick = () => { const l=$('log'), open=l.style.display==='none'; l.style.display=open?'block':'none'; $('logToggle').textContent=open?'收起':'展开'; if(open) loadLog() };
+document.addEventListener('click', async e => {
+  const t = e.target;
+  if(t.dataset.f){ filter = t.dataset.f; render() }
+  if(t.dataset.id){ t.checked ? selected.add(t.dataset.id) : selected.delete(t.dataset.id); render() }
+  if(t.dataset.reveal) api('/api/reveal', {id:t.dataset.reveal});
+  if(t.dataset.sort){ sortDir = sortKey===t.dataset.sort ? -sortDir : -1; sortKey = t.dataset.sort; render() }
+  if(t.dataset.undo){ try{ await api('/api/undo', {id:t.dataset.undo}); loadLog() }catch(err){ alert(err.message) } }
+});
+loadInfo().then(()=>{ render(); poll() });
+// Ollama 刚被后台拉起时还没就绪，过一会儿再取模型列表
+let infoRetries = 0;
+const retryInfo = setInterval(async () => {
+  if (info.models && info.models.length || ++infoRetries > 12) return clearInterval(retryInfo);
+  const keep = $('roots').value; await loadInfo(); $('roots').value = keep; render();
+}, 5000);
+</script>
+</body>
+</html>

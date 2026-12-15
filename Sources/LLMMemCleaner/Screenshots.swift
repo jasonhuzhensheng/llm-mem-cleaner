@@ -24,7 +24,7 @@ enum Screenshots {
         let model = MonitorModel()
         model.language = L10n.current
         let hosting = NSHostingView(rootView: ContentView(model: model, fullHeight: true))
-        let window = NSWindow(contentRect: NSRect(x: -10_000, y: -10_000, width: 460, height: 640),
+        let window = NSWindow(contentRect: NSRect(x: -10_000, y: -10_000, width: panelWidth, height: 640),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.backgroundColor = .windowBackgroundColor
@@ -34,7 +34,7 @@ enum Screenshots {
         await model.scanStorage()
         await model.runSpeedTest()
 
-        for tab in Tab.allCases {
+        for tab in Tab.shown {
             model.tab = tab
             // Two refreshes so rate-based numbers (CPU, GPU %, network) have a baseline.
             await model.refreshPanel()
@@ -52,8 +52,8 @@ enum Screenshots {
         // Size the window to the tab's natural height so nothing is cut off or padded.
         view.layoutSubtreeIfNeeded()
         let height = max(view.fittingSize.height, 200)
-        view.window?.setContentSize(NSSize(width: 460, height: height))
-        view.setFrameSize(NSSize(width: 460, height: height))
+        view.window?.setContentSize(NSSize(width: panelWidth, height: height))
+        view.setFrameSize(NSSize(width: panelWidth, height: height))
         view.layoutSubtreeIfNeeded()
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)

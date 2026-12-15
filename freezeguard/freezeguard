@@ -1,0 +1,19 @@
+#!/bin/zsh
+# FreezeGuard 命令行：freezeguard [status|log|events|suspects|test|config]
+LOGD=/Library/Logs/FreezeGuard
+APPD="/Library/Application Support/FreezeGuard"
+case "${1:-status}" in
+  status)
+    if launchctl print system/com.jason.freezeguard >/dev/null 2>&1; then echo "守护进程：运行中"; else echo "守护进程：未运行"; fi
+    if launchctl print gui/$(id -u)/com.jason.freezeguard.probe >/dev/null 2>&1; then echo "屏幕探针：运行中"; else echo "屏幕探针：未运行"; fi
+    echo "\n最近 3 条黑匣子记录："; tail -3 $LOGD/blackbox.log 2>/dev/null
+    echo "\n最近 5 次动作："; grep -v '"start"' $LOGD/events.log 2>/dev/null | tail -5 ;;
+  log)      tail -n ${2:-40} -f $LOGD/blackbox.log ;;
+  events)   cat $LOGD/events.log ;;
+  suspects) # 统计黑匣子里谁最常排第一
+    grep -o '内存: [^[]*' $LOGD/blackbox.log | sed 's/内存: //' | sort | uniq -c | sort -rn | head ;;
+  test)
+    osascript -e 'display alert "FreezeGuard 测试" message "如果卡死，你会看到这样的弹窗，写明是哪个软件、占了多少内存、为什么被结束。" as critical' >/dev/null ;;
+  config)   open -e "$APPD/config.json" ;;
+  *) echo "用法：freezeguard [status|log|events|suspects|test|config]" ;;
+esac

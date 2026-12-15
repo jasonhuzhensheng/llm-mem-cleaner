@@ -102,7 +102,29 @@ enum ReopenHere {
         w.collectionBehavior.insert(.moveToActiveSpace)
     }
 
+    /// 开发测试时不借 Jason 的鼠标：`ugreen run / open` 进行中、且放行锁里点名了本 App
+    /// （一行 `ugreen-target-v1=<bundleID>`）时，窗口直接去 UGREEN 测试屏。
+    /// ugreen 靠可执行文件里有没有 "ugreen-target-v1=" 这串字判断 App 支不支持，不支持的才借鼠标，所以这串字不要改。
+    private static func testScreen() -> NSScreen? {
+        guard let me = Bundle.main.bundleIdentifier else { return nil }
+        let wanted = "ugreen-target-v1=\(me)"
+        let dir = NSHomeDirectory() + "/Library/Caches/ugreen/pause"
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return nil }
+        for n in names {
+            guard let pid = pid_t(n), kill(pid, 0) == 0 || errno == EPERM,
+                  let text = try? String(contentsOfFile: dir + "/" + n, encoding: .utf8),
+                  text.split(separator: "\n").contains(where: { $0 == wanted }) else { continue }
+            return NSScreen.screens.first { $0.localizedName.localizedCaseInsensitiveContains("UGREEN") }
+        }
+        return nil
+    }
+
+    /// 窗口该出现在哪块屏：平时是鼠标所在的屏；本 App 是 ugreen 测试目标时是 UGREEN。
+    /// 自己摆窗口位置的 App（首次建窗口等）用这个，不要直接读 NSEvent.mouseLocation。
+    static func targetScreen() -> NSScreen? { mouseScreen() }
+
     private static func mouseScreen() -> NSScreen? {
+        if let t = testScreen() { return t }
         let p = NSEvent.mouseLocation
         return NSScreen.screens.first { NSMouseInRect(p, $0.frame, false) } ?? NSScreen.main
     }

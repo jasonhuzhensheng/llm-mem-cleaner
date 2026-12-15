@@ -45,10 +45,11 @@ Regenerate with `"build/AI内存.app/Contents/MacOS/LLMMemCleaner" --screenshots
 | **Models 模型** | LLMs currently loaded by Ollama, LM Studio, MLX-Serve, llama.cpp or mlx-lm with memory, file size and context length; warns when the same model is loaded twice or the context is huge; one-click unload (or unload all) |
 | **CPU** | Total and per-core usage, load average; per-app CPU with one-click quit |
 | **GPU** | Utilization, GPU memory in use, unified-memory wired limit with 85% / 87.5% / 90% / custom presets (`iogpu.wired_limit_mb`, admin, resets on reboot) |
-| **Disk 磁盘** | Free space, read/write throughput, per-app disk I/O; scan Ollama / Hugging Face / LM Studio models and caches; one-click cache cleaning |
+| **Disk 磁盘** | Free space, read/write throughput, per-app disk I/O; scan Ollama / Hugging Face / LM Studio models and caches; one-click cache cleaning. **Open…** shows the disk cleanup window (formerly the separate app AI磁盘清理): large files, duplicates and caches, suggestions from a local Ollama model, move to Trash or an external disk, with undo (Chinese UI, needs `python3`) |
 | **Network 网络** | Speed test (`networkQuality`), Wi-Fi signal, DNS flush + DHCP renew with before/after test, per-process traffic with stop button |
 | **Startup 启动项** | Login items, LaunchAgents, LaunchDaemons and Homebrew services with on/off toggles; crazy cleanup turns off updaters, leftovers and other non-essential items in one click, with undo; launch-at-login for this app |
 | **Menu 菜单栏** | Third-party menu bar apps; crazy clear quits them (and optionally stops them opening at login) in one click |
+| **Guard 防卡死** | Window for the FreezeGuard daemon (only shown when it is installed): status, heaviest processes from the black box log, what it stopped and why, dry-run switch. The menu bar icon gets a red dot for 24 h after it stops something, orange when it isn't running |
 
 UI in Chinese and English (picker at the bottom of the panel).
 
@@ -76,11 +77,19 @@ X: [@HUZHENSHENG](https://x.com/HUZHENSHENG) — follow for updates and feedback
 - One-click cache cleaning permanently deletes the contents of `~/Library/Caches/*` (except `com.apple.*`) plus Xcode DerivedData, npm, pip, uv and Gradle caches. Models are never touched by it.
 - Changing system daemons, the GPU limit or network settings prompts for an administrator password.
 
+## 合并进来的两个软件 / Merged apps
+
+- **AI磁盘清理**（0.3.0 起）：代码在 `Resources/diskclean/`（Python 后台 + 网页界面），外壳是 `DiskClean.swift`。清理记录仍在 `~/.diskclean/`，旧记录可以继续撤销。后台在关窗 10 分钟后、没有任务时停掉，App 退出时也跟着停。
+- **FreezeGuard**（0.3.0 起）：只并了窗口（`FreezeGuard.swift`）。守护仍是独立的系统服务 `com.jason.freezeguard`，AI内存 退出或更新都不影响它。守护源码备份在 `freezeguard/`；本机已经装好，平时不要重跑 `install.sh`（会把「登录项」里显示的名字改回 python3）。
+- 开发测试：`--open <栏目>` 直接打开窗口（`memory`、`disk`、`freezeGuard`……，`diskclean` 是磁盘清理窗口），这样启动的不碰登录项、不自动更新、不自动清内存。
+
 ## MCP (for Claude)
 
 `LLMMemCleaner --mcp` runs the app as an MCP server over stdio (name `memclean`), without opening the menu bar UI.
 Tools: `memory_overview`, `list_processes`, `list_llm`, `list_reclaimable` (read-only), and `free_memory` / `terminate_process`
-(preview by default; pass `confirm: true` to act). Connect it with:
+(preview by default; pass `confirm: true` to act); disk: `disk_overview`, `scan_usage`, `list_cleanable`, `recent_actions`
+(read-only), `trash_items`, `undo_action` (preview first); guard: `freeze_guard_status`, `freeze_guard_events` (read-only).
+The same tools work from the shell: `LLMMemCleaner --tools`, `LLMMemCleaner --tool disk_overview`. Connect it with:
 
 ```bash
 claude mcp add -s user memclean -- "$HOME/Applications/AI内存.app/Contents/MacOS/LLMMemCleaner" --mcp

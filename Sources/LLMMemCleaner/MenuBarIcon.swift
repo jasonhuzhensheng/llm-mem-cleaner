@@ -3,7 +3,8 @@ import AppKit
 /// Draws an outlined RAM-chip glyph (body + pins) in the menu bar's text color, with `text`
 /// inside in the same color, turning red only once usage passes 95%.
 /// Colors resolve at draw time, so the chip follows light/dark menu bars.
-func memoryChipImage(text: String, usedFraction: Double) -> NSImage {
+/// `dot`: corner dot for the freeze guard (red = stopped something in the last 24 h, orange = not running).
+func memoryChipImage(text: String, usedFraction: Double, dot: NSColor? = nil) -> NSImage {
     let numberColor: NSColor = usedFraction > 0.95 ? .systemRed : .labelColor
 
     let str = text as NSString
@@ -13,9 +14,15 @@ func memoryChipImage(text: String, usedFraction: Double) -> NSImage {
     let pinHeight: CGFloat = 2.5
     let bodyHeight: CGFloat = 13
     let width = max(ceil(textSize.width) + 9, 18)
-    let size = NSSize(width: width, height: bodyHeight + pinHeight * 2)
+    let dotSize: CGFloat = dot == nil ? 0 : 6
+    let size = NSSize(width: width + (dot == nil ? 0 : dotSize + 1), height: bodyHeight + pinHeight * 2)
 
-    let image = NSImage(size: size, flipped: false) { rect in
+    let image = NSImage(size: size, flipped: false) { full in
+        if let dot {
+            dot.setFill()
+            NSBezierPath(ovalIn: NSRect(x: full.width - dotSize, y: full.height - dotSize - 1, width: dotSize, height: dotSize)).fill()
+        }
+        let rect = NSRect(x: 0, y: 0, width: width, height: full.height)
         NSColor.labelColor.setFill()
         NSColor.labelColor.setStroke()
 

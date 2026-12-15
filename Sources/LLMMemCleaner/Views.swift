@@ -11,7 +11,7 @@ struct ContentView: View {
             Picker("", selection: Binding(
                 get: { model.tab },
                 set: { model.tab = $0; model.showAbout = false })) {
-                ForEach(Tab.allCases) { Text($0.title).tag($0) }
+                ForEach(Tab.shown) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -35,7 +35,7 @@ struct ContentView: View {
             footer
         }
         .padding(14)
-        .frame(width: 460)
+        .frame(width: panelWidth)
         // tr() isn't observable, so rebuild the whole panel when the language changes.
         .id(model.language)
         .onAppear { model.panelOpen = true }
@@ -63,6 +63,7 @@ struct ContentView: View {
                 case .disk: DiskTab(model: model)
                 case .network: NetworkTab(model: model)
                 case .startup: StartupTab(model: model)
+                case .freezeGuard: FreezeGuardTab(model: model)
                 }
             }
         }
@@ -123,7 +124,7 @@ struct AboutView: View {
                     Text(tr("版本 \(version)", "Version \(version)")).font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Text(tr("在本地运行大模型前，查看并一键释放内存、GPU 显存、磁盘和网络资源。",
+            Text(tr("在本地运行大模型前，查看并一键释放内存、GPU 显存、磁盘和网络资源；清理大文件，防止电脑卡死。",
                     "See and free up memory, GPU memory, disk and network before running local LLMs."))
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -748,11 +749,31 @@ struct DiskTab: View {
                 Text(tr("已用 ", "Used ") + "\(formatBytes(used)) / \(formatBytes(v.total))").font(.caption)
             }
             .tint(usageColor(frac))
+            if v.available > v.free + 5 * GB {
+                Text(tr("现在真正空着 \(formatBytes(v.free))；另外 \(formatBytes(v.available - v.free)) 是系统估计需要时能自动腾出来的，不一定都能腾出。",
+                        "\(formatBytes(v.free)) is really empty; macOS estimates it can free another \(formatBytes(v.available - v.free)) when needed."))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
 
+            deepClean
             Divider()
             topDiskApps
             Divider()
             cleanup
+        }
+    }
+
+    /// 原「AI磁盘清理」：独立的大窗口
+    private var deepClean: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                SectionTitle(text: tr("大文件和磁盘清理", "Large files and disk cleanup"))
+                Text(tr("找出大文件、重复文件和缓存，让本机 AI 判断删还是留。可移到废纸篓或外置盘，都能撤销。",
+                        "Finds large files, duplicates and caches and lets local AI suggest what to do. Moves to the Trash or an external disk, with undo. (Chinese UI)"))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            Button(tr("打开…", "Open…")) { DiskCleanWindow.shared.show() }.buttonStyle(.borderedProminent)
         }
     }
 

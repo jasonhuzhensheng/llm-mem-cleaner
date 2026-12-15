@@ -122,13 +122,16 @@ func forEachService(_ className: String, _ body: (io_registry_entry_t) -> Void) 
 
 struct VolumeInfo {
     var total: UInt64 = 0
-    var available: UInt64 = 0
+    var available: UInt64 = 0   // includes what macOS can purge on demand
+    var free: UInt64 = 0        // really empty right now
 
     static func root() -> VolumeInfo {
-        let keys: Set<URLResourceKey> = [.volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey]
+        let keys: Set<URLResourceKey> = [.volumeTotalCapacityKey, .volumeAvailableCapacityKey,
+                                         .volumeAvailableCapacityForImportantUsageKey]
         guard let v = try? URL(fileURLWithPath: "/").resourceValues(forKeys: keys) else { return VolumeInfo() }
         return VolumeInfo(total: UInt64(v.volumeTotalCapacity ?? 0),
-                          available: UInt64(v.volumeAvailableCapacityForImportantUsage ?? 0))
+                          available: UInt64(v.volumeAvailableCapacityForImportantUsage ?? 0),
+                          free: UInt64(v.volumeAvailableCapacity ?? 0))
     }
 }
 
