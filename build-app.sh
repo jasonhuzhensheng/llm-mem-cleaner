@@ -23,6 +23,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>LLMMemCleaner</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>NSHumanReadableCopyright</key><string>作者：Jason Hu</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
@@ -33,12 +34,13 @@ PLIST
 # 用钥匙串里固定的开发证书签名：隐私权限按签名记，ad-hoc 每次重新编译 cdhash 都变、权限就丢；没有证书才退回 ad-hoc
 SIGN_ID="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk '/"Apple Development: /{print $2; exit}')}"
 xattr -cr "$APP"
+if [ -x "$HOME/.claude/snippets/app-identity.sh" ]; then "$HOME/.claude/snippets/app-identity.sh" "$APP"; fi   # 作者、后台进程名
 codesign --force --timestamp=none --sign "${SIGN_ID:--}" "$APP"
 echo "Built $APP"
 
 # --install: copy to ~/Applications so the login item points at a stable path.
 if [[ "$1" == "--install" ]]; then
-  pkill -x LLMMemCleaner || true
+  pkill -f "/MacOS/(LLMMemCleaner|AI内存)" || true
   mkdir -p ~/Applications
   rm -rf ~/Applications/LLMMemCleaner.app "$HOME/Applications/AI内存.app"  # old name too
   cp -R "$APP" ~/Applications/
