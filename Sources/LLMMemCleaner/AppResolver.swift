@@ -107,7 +107,7 @@ enum AppResolver {
         if let k = knownName(procName, path: p), result == nil || result!.hasPrefix("系统 · ") { result = k }
         let name = result ?? procName
         cache[pid] = (p, name)
-        if cache.count > 500 { cache.removeAll() }
+        if cache.count > 4000 { cache.removeAll() }
         return name
     }
 }

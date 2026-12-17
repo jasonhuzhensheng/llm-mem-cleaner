@@ -38,7 +38,7 @@ enum McpBridge {
     static var tools: [McpTool] {
         [
             McpTool(name: "memory_overview",
-                    description: "整机内存概况：总量、已用、可用、wired、压缩、交换、内存压力，外加占用最多的应用和本地大模型。约 1 秒。",
+                    description: "整机内存概况：总量、已用、可用、wired、压缩、交换、内存压力，外加占用最多的软件（所有进程都算，按软件归类，detail 写明是哪个进程和脚本）、最近内存快满时是谁占的（recent_peaks）和本地大模型。约 1 秒。",
                     properties: ["top": .integer("列出前几个应用，默认 8")],
                     meta: ["capability": "内存概况"]) { args in
                 .json(overview(top: args.int("top") ?? 8))
@@ -148,8 +148,11 @@ enum McpBridge {
         let services = LLMServices.scan()
         let llmBytes = models.reduce(UInt64(0)) { $0 + ($1.memory ?? 0) }
         return ["memory": memoryDict(),
-                "top_apps": apps().prefix(max(top, 0)).map {
-                    ["name": $0.name, "pid": Int($0.id), "memory_gb": gb($0.footprint), "processes": $0.processCount]
+                "top_apps": onMain { await MemoryHogs.sample() }.prefix(max(top, 0)).map {
+                    ["name": $0.name, "pid": Int($0.biggest), "memory_gb": gb($0.bytes), "processes": $0.pids.count, "detail": $0.detail]
+                },
+                "recent_peaks": MemoryPeak.load().map {
+                    ["time": $0.at.formatted(.iso8601), "name": $0.name, "memory_gb": gb($0.bytes), "detail": $0.detail]
                 },
                 "llm": ["loaded_models": modelDicts(models), "models_memory_gb": gb(llmBytes),
                         "services": services.map { ["name": $0.name, "memory_gb": gb($0.memory)] }]]

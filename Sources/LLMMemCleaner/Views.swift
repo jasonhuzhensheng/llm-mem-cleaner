@@ -395,6 +395,8 @@ struct MemoryTab: View {
                         "Available \(formatBytes(s.available)) (incl. \(formatBytes(s.reclaimable)) reclaimable) · Wired \(formatBytes(s.wired)) · Compressed \(formatBytes(s.compressed)) · Swap \(formatBytes(s.swapUsed))"))
                     .font(.caption).foregroundStyle(.secondary)
             }
+            MemoryHogsSection(model: model)
+            Divider()
             OptimizeSection(model: model)
             SystemTweaksSection(model: model)
             Divider()

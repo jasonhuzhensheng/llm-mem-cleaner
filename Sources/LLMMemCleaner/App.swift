@@ -206,6 +206,19 @@ final class MonitorModel {
     private let gpuClientSampler = GPUClientSampler()
     private var timer: Timer?
 
+    /// 谁在占内存（面板打开时刷新），和最近内存快满时记下的占用大户
+    var hogs: [MemoryHog] = []
+    var peaks = MemoryPeak.load()
+    private var lastPeakCheck = Date.distantPast
+
+    private func recordPeak() async {
+        guard let top = await MemoryHogs.sample().first else { return }
+        let list = MemoryPeak.add(top, to: peaks)
+        guard list.first?.at != peaks.first?.at else { return }
+        peaks = list
+        MemoryPeak.save(list)
+    }
+
     /// Menu bar icon: a memory chip with available GB printed on it. Stored (not computed) and
     /// only replaced when the visible number or color changes, so the menu bar doesn't redraw every tick.
     private(set) var menuImage = NSImage()
@@ -255,6 +268,10 @@ final class MonitorModel {
             Task { freezeBadge = await FreezeGuard.badge(); updateMenuImage() }
         }
         guard LaunchOptions.open == nil else { return }
+        if MemoryPeak.isHigh(s), Date().timeIntervalSince(lastPeakCheck) >= 10 {
+            lastPeakCheck = Date()
+            Task { await recordPeak() }
+        }
         if autoOptimize { Task { await autoOptimizeIfNeeded() } }
         if autoUpdate, Date().timeIntervalSince(lastUpdateCheck) >= Self.updateInterval,
            !CommandLine.arguments.contains("--screenshots") {
@@ -309,8 +326,9 @@ final class MonitorModel {
         selected = selected.filter { pid in apps.contains { $0.id == pid } }
         ollamaModels = await Ollama.loadedModels()
         switch tab {
-        case .memory where backgroundExpanded:
-            await refreshBackground()
+        case .memory:
+            hogs = await MemoryHogs.sample()
+            if backgroundExpanded { await refreshBackground() }
         case .models:
             runningModels = await RunningModels.scan()
             llmServices = LLMServices.scan()

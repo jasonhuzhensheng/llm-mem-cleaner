@@ -79,6 +79,7 @@ X: [@HUZHENSHENG](https://x.com/HUZHENSHENG) — follow for updates and feedback
 
 ## 合并进来的两个软件 / Merged apps
 
+- **谁在占内存**（0.4.0 起，`MemoryHogs.swift`）：所有进程都算，按软件归类，写明是哪个进程、哪个脚本（AI作图 用外面的 Python 跑模型，以前会漏）。内存快满时（已用超过 80% 或系统报压力）自动记下占得最多的软件，程序退出后还能查；测试时可用 `defaults write local.llm-mem-cleaner memoryPeakThreshold -float 0.05` 调低门槛。
 - **AI磁盘清理**（0.3.0 起）：代码在 `Resources/diskclean/`（Python 后台 + 网页界面），外壳是 `DiskClean.swift`。清理记录仍在 `~/.diskclean/`，旧记录可以继续撤销。后台在关窗 10 分钟后、没有任务时停掉，App 退出时也跟着停。
 - **FreezeGuard**（0.3.0 起）：只并了窗口（`FreezeGuard.swift`）。守护仍是独立的系统服务 `com.jason.freezeguard`，AI内存 退出或更新都不影响它。守护源码备份在 `freezeguard/`；本机已经装好，平时不要重跑 `install.sh`（会把「登录项」里显示的名字改回 python3）。
 - 开发测试：`--open <栏目>` 直接打开窗口（`memory`、`disk`、`freezeGuard`……，`diskclean` 是磁盘清理窗口），这样启动的不碰登录项、不自动更新、不自动清内存。
