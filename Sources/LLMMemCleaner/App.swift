@@ -265,7 +265,11 @@ final class MonitorModel {
         if panelOpen { sampleDetails() }
         if FreezeGuard.installed, Date().timeIntervalSince(lastFreezeCheck) >= 30 {
             lastFreezeCheck = Date()
-            Task { freezeBadge = await FreezeGuard.badge(); updateMenuImage() }
+            Task {
+                freezeBadge = await FreezeGuard.badge(); updateMenuImage()
+                let down = freezeBadge == .down
+                Task.detached(priority: .utility) { ErrorReport.freezeGuardCheck(down: down) }   // 守护自己报不了错，这里代报
+            }
         }
         guard LaunchOptions.open == nil else { return }
         if MemoryPeak.isHigh(s), Date().timeIntervalSince(lastPeakCheck) >= 10 {

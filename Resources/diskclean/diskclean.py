@@ -8,11 +8,13 @@
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 import uuid
 import webbrowser
@@ -26,6 +28,30 @@ UI_FILE = Path(__file__).with_name("ui.html")
 ARCHIVE_DIR_NAME = "磁盘清理归档"
 OLLAMA = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
 PORT = int(os.environ.get("DISKCLEAN_PORT", "8765"))
+
+
+
+def report_error(kind, e, where):
+    """窗口里点了之后在后台线程跑的扫描 / 分析 / 清理出的错：界面上只有一行提示，这里写日志并报给 AI网关的统一错误队列
+    （~/.claude/snippets/MCP-SPEC.md 第 11 节）。经 MCP 调用（diskclean_mcp，DEADLINE 不为 0）的错会直接返回给调用方，不报。
+    文件路径不带：只留错误类型和去掉路径的说明。"""
+    try:
+        msg = re.sub(r"(?:~|/)[^\s'\"：:，,]+", "<路径>", str(e).replace(str(HOME), "~"))
+        if isinstance(e, OSError) and e.strerror:  # 系统错误的说明后面跟着文件名：只留错误号和说明
+            msg = f"[Errno {e.errno}] {e.strerror}"
+        text = f"{type(e).__name__}: {msg}"[:500]
+        print(f"⚠️ {kind}出错（{where}）：{text}", file=sys.stderr, flush=True)
+        if DEADLINE or os.environ.get("PYTEST_CURRENT_TEST") or isinstance(e, (PermissionError, KeyboardInterrupt)):
+            return
+        import mcp_gateway as gw  # 同目录，snippets 的拷贝，只用 report_error
+        transient = isinstance(e, (TimeoutError, ConnectionError, urllib.error.URLError))
+        gw.report_error(kind, text, transient=transient, app="memclean",
+                        context=f"AI内存 的「磁盘清理」窗口（Sources/LLMMemCleaner/DiskClean.swift 启动的 Python 后台）里，{where} 出错。"
+                                "代码：Resources/diskclean/diskclean.py；操作记录 ~/.diskclean/log.jsonl；"
+                                "单独运行：python3 Resources/diskclean/diskclean.py（界面 http://127.0.0.1:8765）。")
+    except Exception:  # 上报本身不能出错
+        pass
+
 
 # 整个跳过、不深入扫描的目录（相对家目录）
 SKIP_UNDER_HOME = {"Library", ".Trash"}
@@ -162,6 +188,7 @@ def scan(roots, min_bytes, include_junk):
         state["progress"] = f"扫描完成，共 {len(state['items'])} 项候选"
     except Exception as e:  # 让界面看得到错误
         state["error"] = f"扫描出错：{e}"
+        report_error("磁盘扫描", e, "scan（后台线程扫描大文件和垃圾目录）")
     finally:
         state["scanning"] = False
 
@@ -355,6 +382,9 @@ def analyze(ids, model):
                     results = {r["id"]: r for r in ai_batch(model, batch)}
                 except Exception as e:
                     state["error"] = f"AI 调用失败，已改用规则判断：{e}"
+                    # Ollama 没开 / 连不上不算代码问题；返回的格式对不上、解析不了才报
+                    if not isinstance(e, (OSError, TimeoutError)):
+                        report_error("磁盘清理 AI 分析", e, "analyze → ai_batch（本机 Ollama /api/chat 返回的结果解析或取字段失败，已改用规则判断）")
             for it in batch:
                 r = results.get(it["id"])
                 it["ai"] = ({"action": r["action"], "confidence": float(r["confidence"]), "reason": r["reason"],
@@ -488,6 +518,7 @@ def do_actions(ids, action, disk):
             state["error"] = "；".join(failed[:5])
     except Exception as e:
         state["error"] = str(e)
+        report_error("磁盘清理", e, "do_actions（移到废纸篓 / 移到外置盘）")
     finally:
         state["busy"] = False
 

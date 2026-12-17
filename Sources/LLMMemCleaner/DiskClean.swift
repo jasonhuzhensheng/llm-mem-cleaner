@@ -153,7 +153,10 @@ final class DiskCleanWindow: NSObject, NSWindowDelegate, WKUIDelegate {
     }
 
     private func startServer() {
-        guard let script = DiskClean.script else { return page(tr("App 包里缺少 diskclean.py", "diskclean.py is missing from the app")) }
+        guard let script = DiskClean.script else {
+            ErrorReport.diskCleanHelper("App 包里缺少 diskclean.py")
+            return page(tr("App 包里缺少 diskclean.py", "diskclean.py is missing from the app"))
+        }
         guard let python = DiskClean.python else {
             return page(tr("没找到 python3。请先在终端运行 xcode-select --install 安装命令行工具。",
                            "python3 not found. Run xcode-select --install in Terminal first."))
@@ -180,6 +183,7 @@ final class DiskCleanWindow: NSObject, NSWindowDelegate, WKUIDelegate {
             server = p
         } catch {
             page(tr("启动后台失败：", "Couldn't start: ") + error.localizedDescription)
+            ErrorReport.diskCleanHelper("启动 python 后台失败：\(error.localizedDescription)")
         }
     }
 
@@ -197,6 +201,7 @@ final class DiskCleanWindow: NSObject, NSWindowDelegate, WKUIDelegate {
     private func ended(_ p: Process) {
         guard p === server else { return }
         server = nil
+        ErrorReport.diskCleanHelper("后台意外退出（代码 \(p.terminationStatus)，\(serverURL == nil ? "还没启动好" : "已经在用的时候")）", output: output)
         page(tr("后台意外退出，关掉窗口再打开可重试。\n\n", "The helper quit unexpectedly. Close and reopen this window to retry.\n\n") + output.suffix(800))
     }
 
