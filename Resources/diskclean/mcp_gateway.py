@@ -440,7 +440,18 @@ _report_lock = threading.Lock()
 
 
 def _repo_root() -> str | None:
+    # 文稿、桌面、下载、iCloud、外接盘受系统保护，去看一眼就弹授权框（Jason 2026-12-20 定：只用自己的文件夹），
+    # 那些地方只按路径推算、不碰磁盘：~/Documents/AI project/<项目> 就是仓库；其余返回 None，由网关按 App 名对仓库。
     p = Path(__file__).resolve().parent
+    home = str(Path.home())
+    ws = home + "/Documents/AI project/"
+    s = str(p) + "/"
+    if s.startswith(ws):
+        first = s[len(ws):].split("/")[0]
+        return ws + first if first else None
+    guarded = [home + x for x in ("/Documents/", "/Desktop/", "/Downloads/", "/Library/Mobile Documents/", "/Library/CloudStorage/")]
+    if s.startswith("/Volumes/") or any(s.startswith(g) for g in guarded):
+        return None
     for d in [p, *p.parents]:
         if (d / ".git").exists():
             return str(d)
