@@ -81,7 +81,17 @@ enum MemoryOptimizer {
     static let minAppBytes: UInt64 = 1 << 30
     static let minServiceBytes: UInt64 = 1 << 30
     /// Apps never pre-checked: losing them is surprising or unsafe.
-    private static let keepApps = ["1password", "bitwarden", "kaspersky", "terminal", "iterm", "xcode"]
+    private static let keepApps = ["1password", "bitwarden", "kaspersky", "terminal", "iterm", "xcode",
+                                   // AI 软件：里面常有正在跑的任务和没保存的对话
+                                   "aizuotu", "com.openai.", "chatgpt", "codex", "gemini", "grok", "comfyui",
+                                   "lmstudio", "lm studio"]
+
+    /// 默认不勾的应用：退掉会丢东西或打断正在干的活。
+    static func keepByDefault(bundleID: String?, name: String) -> Bool {
+        let key = ((bundleID ?? "") + " " + name).lowercased()
+        // Jason 自己的 App 显示名都以「AI」开头
+        return name.hasPrefix("AI") || keepApps.contains(where: key.contains)
+    }
 
     @MainActor
     static func candidates(models: [RunningModel], services: [LLMService], apps: [AppUsage],
@@ -143,8 +153,7 @@ enum MemoryOptimizer {
         }
         for a in bigApps {
             let (isIdle, state) = idle(appPIDs[a.id] ?? [a.id])
-            let key = ((a.app.bundleIdentifier ?? "") + " " + a.name).lowercased()
-            let keep = keepApps.contains(where: key.contains)
+            let keep = keepByDefault(bundleID: a.app.bundleIdentifier, name: a.name)
             out.append(OptimizeCandidate(
                 id: "app|\(a.id)", title: a.name,
                 detail: tr("应用，不在前台 · \(state) · 退出前请先保存", "App in background · \(state) · save your work first"),
@@ -162,7 +171,7 @@ enum MemoryOptimizer {
         case .stopColima(let profile):
             guard let colima else { return false }
             return await Shell.run(colima, ["stop", profile], path: toolPath)?.status == 0
-        case .stopProcesses(let pids): return pids.allSatisfy { kill($0, SIGTERM) == 0 }
+        case .stopProcesses(let pids): return pids.allSatisfy { Protected.mayStop($0) && kill($0, SIGTERM) == 0 }
         case .quitApp(let app):
             await AppSampler.quit([app])
             return app.isTerminated

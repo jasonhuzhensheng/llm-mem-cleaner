@@ -79,9 +79,9 @@ enum NetworkTools {
         return await Shell.runAsAdmin(cmd)?.status == 0
     }
 
-    /// SIGTERM a process the user owns; returns false if it isn't ours or is already gone.
+    /// SIGTERM a process the user owns; returns false if it's protected, isn't ours or is already gone.
     static func terminate(pid: Int) -> Bool {
-        kill(pid_t(pid), SIGTERM) == 0
+        Protected.mayStop(pid_t(pid)) && kill(pid_t(pid), SIGTERM) == 0
     }
 }
 

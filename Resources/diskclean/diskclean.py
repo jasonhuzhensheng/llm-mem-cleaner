@@ -255,20 +255,43 @@ def quick_hash(path):
     return h.hexdigest()
 
 
+def full_hash(path):
+    h = hashlib.blake2b(digest_size=16)
+    with open(path, "rb") as f:
+        while chunk := f.read(4 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def mark_duplicates(size_groups):
     by_path = {it["path"]: it for it in state["items"].values()}
     for size, paths in size_groups.items():
         if len(paths) < 2:
             continue
-        hashes = {}
+        hashes, inodes = {}, set()
         for p in paths:
             if p not in by_path:
                 continue
             try:
+                st = os.stat(p)
+                if (st.st_dev, st.st_ino) in inodes:  # 硬链接是同一份数据，删一个腾不出空间
+                    continue
+                inodes.add((st.st_dev, st.st_ino))
                 hashes.setdefault(quick_hash(p), []).append(p)
             except OSError:
                 pass
-        for group in hashes.values():
+        # 首尾相同只是候选（中间可能不一样），整个文件内容一致才标成重复
+        confirmed = {}
+        for quick, group in hashes.items():
+            if len(group) < 2:
+                continue
+            for p in group:
+                state["progress"] = f"核对重复：{p}"
+                try:
+                    confirmed.setdefault((quick, full_hash(p)), []).append(p)
+                except OSError:
+                    pass
+        for group in confirmed.values():
             if len(group) < 2:
                 continue
             # 修改时间最早的当「原件」，其余标成重复
@@ -469,6 +492,47 @@ def read_log():
     return rows[::-1][:300]
 
 
+def protected_reason(path):
+    """App 数据、钥匙串、邮件、iCloud 云盘、照片图库这些删了找不回或让软件丢数据：不清理也不搬走。
+    返回原因；可以动返回 None。大小写不敏感（本机文件系统默认不分大小写）。"""
+    real = Path(path) if os.path.islink(path) else Path(os.path.realpath(path))
+    if not real.is_relative_to(HOME):
+        return None
+    rel = [x.casefold() for x in real.relative_to(HOME).parts]
+    if not rel:
+        return "家目录本身不能清理"
+    if any(x.endswith(".photoslibrary") for x in rel):
+        return "照片图库里的东西请在「照片」里删"
+    if rel[0] in (".ssh", ".gnupg", ".claude", ".diskclean"):
+        return "密钥、配置和清理记录不在这里删"
+    if rel[0] != "library" or len(rel) < 2:
+        return None
+    top, depth = rel[1], len(rel)
+    if top in ("keychains", "mail", "messages", "preferences", "cookies", "safari"):
+        return "钥匙串、邮件、信息、偏好设置这类数据不能清理"
+    if top == "mobile documents" and depth <= 4:
+        return "iCloud 云盘和各 App 的 iCloud 数据不能整个清理（删了所有设备上都没了）"
+    if top == "application support" and depth <= 3:
+        return "一个 App 的全部数据不能整个清理，请指定到具体子目录"
+    if top in ("containers", "group containers") and not any(x in ("caches", "logs", "tmp") for x in rel[3:]):
+        return "App 的沙盒数据不能清理（只能清里面的缓存、日志）"
+    return None
+
+
+def drop_nested(paths):
+    """同一路径给了两次、或给了父目录又给里面的东西时，只留最外层一个（按真实路径比）。返回要留下的下标。"""
+    def key(p):
+        head, name = os.path.split(os.path.abspath(p))
+        full = os.path.join(os.path.realpath(head), name) if os.path.islink(p) else os.path.realpath(p)
+        return full.casefold()
+    keys = [key(p) for p in paths]
+    kept = []
+    for i in sorted(range(len(paths)), key=lambda i: len(keys[i])):
+        if not any(keys[i] == keys[j] or keys[i].startswith(keys[j] + os.sep) for j in kept):
+            kept.append(i)
+    return sorted(kept)
+
+
 def to_trash(path):
     # 由 AI内存 启动时（窗口和 MCP 都是）：交给它用系统接口移到废纸篓（可「放回原处」，不弹 Finder 授权框）
     exe = os.environ.get("DISKCLEAN_EXE")
@@ -529,6 +593,7 @@ def do_actions(ids, action, disk):
     with lock:
         state.update(busy=True, error="")
         items = [state["items"][i] for i in ids if i in state["items"]]
+    items = [items[i] for i in drop_nested([it["path"] for it in items])]
     done, failed = 0, []
     try:
         if action == "move":
@@ -542,6 +607,9 @@ def do_actions(ids, action, disk):
             try:
                 if not os.path.lexists(it["path"]):
                     raise FileNotFoundError("文件已不存在")
+                why = protected_reason(it["path"])
+                if why:
+                    raise PermissionError(why)
                 if action == "move":
                     dest = move_verified(it["path"], archive_path(disk, it["path"]))
                 else:
@@ -612,7 +680,16 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n) or b"{}")
 
+    def local_host(self):
+        """只认用本机地址访问的请求：别的网站把域名解析到 127.0.0.1（DNS 重绑定）时 Host 是它自己的域名。"""
+        if self.headers.get("Host", "") in (f"127.0.0.1:{PORT}", f"localhost:{PORT}"):
+            return True
+        self.send({"error": "forbidden"}, 403)
+        return False
+
     def do_GET(self):
+        if not self.local_host():
+            return
         if self.path in ("/", "/index.html"):
             return self.send(UI_FILE.read_bytes(), ctype="text/html; charset=utf-8")
         if self.path == "/api/info":
@@ -628,6 +705,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send({"error": "not found"}, 404)
 
     def do_POST(self):
+        if not self.local_host():
+            return
         # 只接受本页发来的请求，防止别的网页借浏览器调本机接口
         origin = self.headers.get("Origin", "")
         if origin and origin not in (f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"):

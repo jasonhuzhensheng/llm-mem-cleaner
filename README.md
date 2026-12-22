@@ -73,8 +73,8 @@ X: [@HUZHENSHENG](https://x.com/HUZHENSHENG) — follow for updates and feedback
 
 ## Notes / 说明
 
-- Quitting apps tries a normal quit first and force-quits after 5 seconds; unsaved work may be lost.
-- One-click cache cleaning permanently deletes the contents of `~/Library/Caches/*` (except `com.apple.*`) plus Xcode DerivedData, npm, pip, uv and Gradle caches. Models are never touched by it.
+- Quitting apps sends a normal quit only; an app that stays open (for example asking you to save) is left running. AI apps are never pre-selected.
+- One-click cache cleaning moves the contents of `~/Library/Caches/*` plus Xcode DerivedData, npm, pip, uv and Gradle caches to the Trash (space is freed when you empty it). System and iCloud caches, model caches, Claude's caches and folders holding model files are left alone.
 - Changing system daemons, the GPU limit or network settings prompts for an administrator password.
 
 ## 合并进来的两个软件 / Merged apps

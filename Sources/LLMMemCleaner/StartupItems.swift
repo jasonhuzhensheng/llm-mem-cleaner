@@ -132,27 +132,37 @@ enum StartupItems {
     }
 
     /// Turns an item off (and stops it) or back on. Returns an error message on failure.
-    static func setEnabled(_ item: StartupItem, _ on: Bool) async -> String? {
+    static func setEnabled(_ item: StartupItem, _ on: Bool,
+                           run: (String, [String]) async -> Shell.Result? = { await Shell.run($0, $1) }) async -> String? {
         let domain = "gui/\(uid)"
         switch item.kind {
         case .userAgent, .globalAgent:
             guard let path = item.path else { return tr("缺少 plist 路径", "Missing plist path") }
             if on {
-                _ = await Shell.run(launchctl, ["enable", "\(domain)/\(item.label)"])
-                _ = await Shell.run(launchctl, ["bootstrap", domain, path])
+                _ = await run(launchctl, ["enable", "\(domain)/\(item.label)"])
+                _ = await run(launchctl, ["bootstrap", domain, path])
             } else {
-                _ = await Shell.run(launchctl, ["bootout", domain, path])
-                _ = await Shell.run(launchctl, ["disable", "\(domain)/\(item.label)"])
+                _ = await run(launchctl, ["bootout", domain, path])
+                _ = await run(launchctl, ["disable", "\(domain)/\(item.label)"])
             }
-            return nil
+            // launchctl 常常报错也照样往下走：以实际状态为准（bootout 要一点时间）
+            for attempt in 0..<5 {
+                if attempt > 0 { try? await Task.sleep(for: .milliseconds(300)) }
+                let list = await run(launchctl, ["print-disabled", domain])?.output ?? ""
+                let disabled = ["disabled", "true"].contains { list.contains("\"\(item.label)\" => \($0)") }
+                let loaded = await run(launchctl, ["print", "\(domain)/\(item.label)"])?.status == 0
+                if on ? (!disabled && loaded) : (disabled && !loaded) { return nil }
+            }
+            return on ? tr("没开成：\(item.label) 仍未加载", "Couldn't turn on \(item.label)")
+                : tr("没关成：\(item.label) 仍在运行或未被禁用", "Couldn't turn off \(item.label)")
 
         case .daemon:
             guard let path = item.path else { return tr("缺少 plist 路径", "Missing plist path") }
             let label = shellQuote(item.label), plist = shellQuote(path)
             let cmd = on
-                ? "launchctl enable system/\(label); launchctl bootstrap system \(plist) || true"
-                : "launchctl bootout system/\(label) || true; launchctl disable system/\(label)"
-            guard let r = await Shell.runAsAdmin(cmd), r.status == 0 else { return tr("已取消或需要管理员权限", "Cancelled or admin rights required") }
+                ? "launchctl enable system/\(label); launchctl bootstrap system \(plist); launchctl print system/\(label) >/dev/null"
+                : "launchctl bootout system/\(label); launchctl disable system/\(label) && sleep 1 && ! launchctl print system/\(label) >/dev/null 2>&1"
+            guard let r = await Shell.runAsAdmin(cmd), r.status == 0 else { return tr("没有成功（已取消、没有管理员权限，或系统拒绝）", "Didn't work (cancelled, no admin rights, or refused)") }
             return nil
 
         case .brew:

@@ -222,7 +222,7 @@ def _check(path):
         return "~/Library 下的整个分类目录不能清理，请指定到具体子目录"
     if dc.in_model_dir(real) or real.suffix.lower() in dc.MODEL_EXTS:
         return "模型权重由模型库管理，请用模型库迁移，不在这里删"
-    return None
+    return dc.protected_reason(p)
 
 
 def trash_items(a):
@@ -246,6 +246,7 @@ def trash_items(a):
             continue
         size = it["size"] if it else (dc.dir_size(path) if os.path.isdir(path) else os.lstat(path).st_blocks * 512)
         ok.append({"path": path, "size": size, "category": it["category"] if it else ""})
+    ok = [ok[i] for i in dc.drop_nested([o["path"] for o in ok])]  # 重复给的、父子套着的只算一次
 
     total = sum(o["size"] for o in ok)
     lines = []

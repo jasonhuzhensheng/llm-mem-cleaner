@@ -63,7 +63,7 @@ enum McpBridge {
                 .json(reclaimable())
             },
             McpTool(name: "free_memory",
-                    description: "释放 list_reclaimable 给出的项：卸载模型、停止模型服务/虚拟机、结束后台进程、退出应用（先礼貌退出，5 秒后仍未退出才强制）。不带 confirm 只预览将要做什么；带 confirm: true 才执行，并返回释放前后的可用内存。退出应用可能丢未保存的内容；推荐项里有应用或大的后台进程时，先跟用户确认再执行。",
+                    description: "释放 list_reclaimable 给出的项：卸载模型、停止模型服务/虚拟机、结束后台进程、退出应用（只礼貌退出，没退掉的不强制，结果里 ok 为 false）。不带 confirm 只预览将要做什么；带 confirm: true 才执行，并返回释放前后的可用内存。退出应用可能丢未保存的内容；推荐项里有应用或大的后台进程时，先跟用户确认再执行。",
                     properties: ["ids": .stringArray("要释放的项，list_reclaimable 返回的 id（必填）"),
                                  "confirm": .boolean("true 才真正执行，默认 false（只预览）")],
                     required: ["ids"], readOnly: false,
@@ -77,8 +77,9 @@ enum McpBridge {
                                  "confirm": .boolean("true 才真正执行，默认 false（只预览）")],
                     required: ["pid"], readOnly: false,
                     meta: ["capability": "结束进程"]) { args in
-                guard let pid = args.int("pid") else { return .fail("缺少 pid") }
-                return terminate(pid: pid_t(pid), force: args.bool("force") ?? false, confirm: args.bool("confirm") ?? false)
+                guard let n = args.int("pid") else { return .fail("缺少 pid，或数值超出范围") }
+                guard let pid = pid_t(exactly: n) else { return .fail("pid 超出范围") }
+                return terminate(pid: pid, force: args.bool("force") ?? false, confirm: args.bool("confirm") ?? false)
             },
         ] + DiskClean.tools + FreezeGuard.tools
     }
@@ -188,13 +189,14 @@ enum McpBridge {
         if kind != "background" {
             for a in appList {
                 rows.append(["type": "app", "name": a.name, "pid": Int(a.id), "memory_gb": gb(a.footprint),
-                             "processes": a.processCount, "can_terminate": true, "bytes": a.footprint])
+                             "processes": a.processCount,
+                             "can_terminate": refusal(a.id) == nil && !isClient(a.app), "bytes": a.footprint])
             }
         }
         if kind != "apps" {
             let bg = onMain { await BackgroundProcesses.sample(excluding: Set(appList.map(\.id))) }
             for g in bg {
-                let ok = g.kind == .own && g.origin == .user
+                let ok = g.kind == .own && g.origin == .user && g.pids.allSatisfy { refusal($0) == nil }
                 var d: [String: Any] = ["type": "background", "name": g.name, "pids": g.pids.map(Int.init),
                                         "memory_gb": gb(g.bytes), "can_terminate": ok, "bytes": g.bytes]
                 if g.approximate { d["approximate"] = true }

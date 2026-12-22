@@ -63,6 +63,11 @@ enum Protected {
         exit(cases.allSatisfy { $0.1 == $0.2 } ? 0 : 1)
     }
 
+    /// 结束任何进程前都过这一关。
+    static func mayStop(_ pid: pid_t) -> Bool {
+        pid > 1 && pid != getpid() && !isProtected(pid: pid) && !isOwnBackend(pid: pid)
+    }
+
     // MARK: Network extensions
 
     private static var extensionCache: [String: Bool] = [:]

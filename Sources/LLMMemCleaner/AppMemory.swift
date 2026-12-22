@@ -123,10 +123,21 @@ final class AppSampler {
         return usages.filter { $0.processCount > 0 }
     }
 
-    /// Polite quit first; force-quit whatever is still running after `grace` seconds.
-    static func quit(_ apps: [NSRunningApplication], grace: TimeInterval = 5) async {
+    /// Polite quit. Apps still open after `grace` seconds (usually asking to save) are left alone;
+    /// only an explicit `force` kills them.
+    static func quit(_ apps: [any Quittable], grace: TimeInterval = 5, force: Bool = false) async {
         for app in apps { app.terminate() }
         try? await Task.sleep(for: .seconds(grace))
+        guard force else { return }
         for app in apps where !app.isTerminated { app.forceTerminate() }
     }
 }
+
+/// 只用到 NSRunningApplication 的这三样；自测时用假对象代替
+protocol Quittable: AnyObject {
+    var isTerminated: Bool { get }
+    @discardableResult func terminate() -> Bool
+    @discardableResult func forceTerminate() -> Bool
+}
+
+extension NSRunningApplication: Quittable {}

@@ -69,8 +69,8 @@ struct OptimizeSection: View {
             Button(tr("取消", "Cancel")) { model.optimizeCandidates = nil }
                 .disabled(model.optimizing)
         }
-        Text(tr("所有空闲的都已勾选，包括后台应用：模型卸载、服务和虚拟机正常停止，应用正常退出（5 秒后强制）。你正在用的应用和正在忙的项目不勾选。退出前请先保存。",
-                "Everything idle is checked, apps included: models unload, services and VMs shut down cleanly, apps quit (forced after 5 s). The app you're using and busy items stay unchecked. Save your work first."))
+        Text(tr("所有空闲的都已勾选，包括后台应用：模型卸载、服务和虚拟机正常停止，应用正常退出（没退掉的不强制结束）。你正在用的应用和正在忙的项目不勾选。退出前请先保存。",
+                "Everything idle is checked, apps included: models unload, services and VMs shut down cleanly, apps quit (never forced). The app you're using and busy items stay unchecked. Save your work first."))
             .font(.caption2).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }

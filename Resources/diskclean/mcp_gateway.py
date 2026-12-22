@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import subprocess
 import threading
 import time
@@ -126,10 +127,10 @@ def _post(path: str, body: dict, timeout: float):
             return json.loads(e.read() or b"{}"), False
         except Exception:
             return None, False
-    except TimeoutError:
+    except (TimeoutError, socket.timeout):   # 系统自带的 3.9 里 socket.timeout 还不是 TimeoutError，漏掉会把超时的任务再直连跑一遍
         return None, False
     except urllib.error.URLError as e:
-        return None, not isinstance(e.reason, TimeoutError)
+        return None, not isinstance(e.reason, (TimeoutError, socket.timeout))
     except Exception:
         return None, True
 
@@ -240,13 +241,16 @@ def direct_mcp(server: str, tool: str, args: dict, timeout: float = 900, cfg: di
 
 
 def call_app(server: str, tool: str, args: dict | None = None, timeout: float = 900,
-             ref: str = "", return_url: str = "") -> CallResult:
+             ref: str = "", return_url: str = "", private: bool | None = None) -> CallResult:
     """调别的 App 的 MCP 工具：先网关，网关不通直连并记下补报。
-    ref / return_url 同 call_capability（MCP-SPEC 10f）；结果的 task_url 点了跳到对方这个任务，handoff 是一行标记。"""
+    ref / return_url 同 call_capability（MCP-SPEC 10f）；结果的 task_url 点了跳到对方这个任务，handoff 是一行标记。
+    private 同 call_capability：None = 按网关里这个 App 的设置；False 只给确实公开的内容用（例如公开博客的译文），True = 不给云端。"""
     args = args or {}
     t0 = time.time()
     if gateway_ready():
         body = {"caller": _me(), "server": server, "tool": tool, "args": args, "timeout": timeout}
+        if private is not None:
+            body["private"] = bool(private)
         if ref:
             body["ref"] = ref
         if return_url:
@@ -492,3 +496,21 @@ def my_errors(app: str | None = None) -> dict | None:
             return json.loads(r.read() or b"{}")
     except Exception:
         return None
+
+
+def sync_errors(version: str | None = None, app: str | None = None) -> list | None:
+    """让网关马上刷新错误队列：我的「待合并」里分支已并入主线的改成「已合并」，记下提交号；带 version 记成「装在哪个版本」。
+    打包安装脚本收尾、错误页打开时调。返回这次改了的条目；网关没开、旧版网关、出错都返回 None，不抛错。"""
+    try:
+        me = app or CALLER
+        if not me:
+            return None
+        body: dict = {"action": "sync", "app": me}
+        if version:
+            body["version"] = str(version)
+        r, _ = _post("/api/errors/action", body, 20)
+        if isinstance(r, dict) and r.get("ok"):
+            return r.get("changed") or []
+    except Exception:
+        pass
+    return None

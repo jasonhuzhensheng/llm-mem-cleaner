@@ -87,7 +87,7 @@ enum BackgroundProcesses {
 
     /// SIGTERM every process in the group; returns how many were stopped.
     static func stop(_ group: BackgroundProcess) -> Int {
-        group.pids.filter { kill($0, SIGTERM) == 0 }.count
+        group.pids.filter { Protected.mayStop($0) && kill($0, SIGTERM) == 0 }.count
     }
 
     static func openSpotlightPrivacy() {

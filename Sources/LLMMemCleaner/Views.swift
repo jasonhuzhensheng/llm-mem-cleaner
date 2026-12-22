@@ -327,8 +327,8 @@ struct AppListView: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(model.selected.isEmpty || model.busy)
-            Text(tr("先正常退出，5 秒后仍未退出则强制结束。未保存的内容可能丢失。",
-                    "Quits normally, then force-quits after 5 s. Unsaved work may be lost."))
+            Text(tr("正常退出；没退掉的（比如在问要不要保存）不强制结束。",
+                    "Quits normally. Apps that stay open (e.g. asking to save) are not force-quit."))
                 .font(.caption2).foregroundStyle(.secondary)
         }
     }
@@ -880,8 +880,8 @@ struct DiskTab: View {
         let size = formatBytes(model.cacheBytes)
         if pendingDelete == "caches" {
             VStack(alignment: .leading, spacing: 4) {
-                Text(tr("将永久删除应用缓存和开发缓存（不进废纸篓，不含模型和 Apple 系统缓存）。建议先退出相关应用。",
-                        "Permanently deletes app and developer caches (not via Trash; models and Apple caches are kept). Quit those apps first if you can."))
+                Text(tr("把应用缓存和开发缓存移到废纸篓（不含模型、Claude、AI作图和系统缓存），清倒废纸篓后释放空间。建议先退出相关应用。",
+                        "Moves app and developer caches to the Trash (models, Claude, AI作图 and system caches are kept); empty the Trash to free the space. Quit those apps first if you can."))
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {

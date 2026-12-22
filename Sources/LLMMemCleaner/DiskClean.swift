@@ -88,7 +88,7 @@ enum DiskClean {
                                  "max_seconds": .integer("找大文件的时间上限（秒），默认 180，最多 900")],
                     meta: ["capability": "找可清理项"]) { runTool("list_cleanable", $0) },
             McpTool(name: "trash_items",
-                    description: "把文件或目录移到废纸篓（不会永久删除，可在 Finder「放回原处」或用 undo_action 撤销）。默认只预览要移走什么、共多大；带 confirm: true 才真正执行。只处理家目录里第二层及更深的路径，拒绝 ~/Downloads 这类整个第一层目录、~/Library 下的整个分类目录，以及模型权重（请用模型库迁移）。执行后会记进操作记录。",
+                    description: "把文件或目录移到废纸篓（不会永久删除，可在 Finder「放回原处」或用 undo_action 撤销）。默认只预览要移走什么、共多大；带 confirm: true 才真正执行。只处理家目录里第二层及更深的路径，拒绝 ~/Downloads 这类整个第一层目录、~/Library 下的整个分类目录，钥匙串、邮件、iCloud 云盘、照片图库、App 数据和沙盒目录，以及模型权重（请用模型库迁移）。执行后会记进操作记录。",
                     properties: ["targets": .stringArray("list_cleanable 给出的 id，或绝对路径（可以用 ~ 开头）"),
                                  "confirm": .boolean("true 才真正移到废纸篓；不传或 false 只预览")],
                     required: ["targets"], readOnly: false,

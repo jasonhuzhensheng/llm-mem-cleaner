@@ -58,7 +58,11 @@ enum LLMServices {
         }
         if s.hasApp { await AppSampler.quit(s.apps) }
         try? await Task.sleep(for: .seconds(1))
-        for pid in s.pids where kill(pid_t(pid), 0) == 0 { kill(pid_t(pid), SIGTERM) }
+        // 没肯退的应用本体不再补一刀（SIGTERM 等于强制结束）
+        let open = Set(s.apps.filter { !$0.isTerminated }.map { Int($0.processIdentifier) })
+        for pid in s.pids where !open.contains(pid) && Protected.mayStop(pid_t(pid)) && kill(pid_t(pid), 0) == 0 {
+            kill(pid_t(pid), SIGTERM)
+        }
         try? await Task.sleep(for: .seconds(1))
         return s.pids.allSatisfy { kill(pid_t($0), 0) != 0 }
     }

@@ -51,7 +51,7 @@ enum StorageCleanup {
             for dir in subdirectories(of: home.appending(path: "Library/Caches")) {
                 let name = dir.lastPathComponent
                 items.append(CleanupItem(group: tr("应用缓存", "App caches"), name: name, url: dir,
-                                         isCache: !name.hasPrefix("com.apple.")))
+                                         isCache: cacheMayBeCleaned(name)))
             }
 
             let trash = home.appending(path: ".Trash")
@@ -64,6 +64,7 @@ enum StorageCleanup {
                 nonisolated(unsafe) let buf = buffer
                 DispatchQueue.concurrentPerform(iterations: buf.count) { i in
                     buf[i].size = allocatedSize(buf[i].url)
+                    if buf[i].isCache && holdsModels(buf[i].url) { buf[i].isCache = false }
                 }
             }
             return items.filter { $0.size >= minSize }.sorted { $0.size > $1.size }
@@ -79,16 +80,45 @@ enum StorageCleanup {
         ("Gradle", ".gradle/caches"),
     ]
 
-    /// Permanently deletes the *contents* of each cache folder (the folder itself stays, so apps
-    /// that expect it keep working). Items that can't be removed (in use / protected) are skipped.
-    static func purgeCaches(_ items: [CleanupItem]) async -> (freed: UInt64, failed: Int) {
+    /// ~/Library/Caches 里这些不算「可随便清」的缓存
+    static func cacheMayBeCleaned(_ name: String) -> Bool {
+        let key = name.lowercased()
+        return !keepCacheMarkers.contains(where: key.contains) && !Protected.isProtected(bundleID: name, path: nil)
+    }
+
+    /// 系统和 iCloud 数据、下载的模型、Claude、AI作图：删了要重下几十 GB，或会出问题
+    private static let keepCacheMarkers = [
+        "com.apple.", "cloudkit", "familycircle", "passkit", "geoservices",
+        "huggingface", "llama", "lm-studio", "lmstudio", "ollama", "modelshelf", "mlx", "whisper", "torch", "models",
+        "claude", "anthropic", "aizuotu", "comfy",
+    ]
+    private static let modelExtensions: Set<String> = ["gguf", "ggml", "safetensors", "pt", "pth", "ckpt", "onnx"]
+
+    /// 缓存里混着大模型文件（≥100 MB）的整个不动
+    static func holdsModels(_ url: URL) -> Bool {
+        func isModel(_ u: URL) -> Bool {
+            modelExtensions.contains(u.pathExtension.lowercased())
+                && (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) ?? 0 >= 100 << 20
+        }
+        if isModel(url) { return true }
+        guard let e = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey],
+                                                     options: [], errorHandler: { _, _ in true }) else { return false }
+        for case let f as URL in e where isModel(f) { return true }
+        return false
+    }
+
+    /// Moves the *contents* of each cache folder to the Trash (the folder itself stays, so apps
+    /// that expect it keep working). Items that can't be moved (in use / protected) are skipped.
+    static func purgeCaches(_ items: [CleanupItem],
+                            remove: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) })
+        async -> (freed: UInt64, failed: Int) {
         await Task.detached(priority: .utility) {
             var freed: UInt64 = 0, failed = 0
             let fm = FileManager.default
             for item in items where item.isCache && !item.revealOnly {
                 let children = (try? fm.contentsOfDirectory(at: item.url, includingPropertiesForKeys: nil)) ?? []
-                for child in children {
-                    do { try fm.removeItem(at: child) } catch { failed += 1 }
+                for child in children where !holdsModels(child) {
+                    do { try remove(child) } catch { failed += 1 }
                 }
                 let after = allocatedSize(item.url)
                 freed += item.size > after ? item.size - after : 0

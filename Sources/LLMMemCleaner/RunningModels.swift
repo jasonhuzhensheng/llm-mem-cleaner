@@ -88,7 +88,7 @@ enum RunningModels {
         case .lmStudio:
             return await Shell.run(lms, ["unload", m.unloadKey])?.status == 0
         default:
-            return m.pids.allSatisfy { kill(pid_t($0), SIGTERM) == 0 }
+            return m.pids.allSatisfy { Protected.mayStop(pid_t($0)) && kill(pid_t($0), SIGTERM) == 0 }
         }
     }
 

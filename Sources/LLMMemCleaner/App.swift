@@ -8,6 +8,7 @@ enum Entry {
         // Before SwiftUI builds anything (MonitorModel, menu bar item): `--mcp` never returns.
         DiskClean.runTrashIfRequested()
         Protected.runSelfTestIfRequested()
+        CleanupSelfTest.runIfRequested()
         McpBridge.runIfRequested()
         LLMMemCleanerApp.main()
     }
@@ -355,11 +356,19 @@ final class MonitorModel {
 
     func quitSelected() async {
         busy = true
-        await AppSampler.quit(apps.filter { selected.contains($0.id) }.map(\.app))
+        let chosen = apps.filter { selected.contains($0.id) }
+        await AppSampler.quit(chosen.map(\.app))
         selected.removeAll()
         try? await Task.sleep(for: .seconds(1))  // let the kernel reclaim pages
         await refreshPanel()
+        message = stillRunningMessage(chosen.filter { !$0.app.isTerminated }.map(\.name))
         busy = false
+    }
+
+    /// 没退掉的应用（多半在问要不要保存）：说清楚，不强制结束。
+    private func stillRunningMessage(_ names: [String]) -> String? {
+        names.isEmpty ? nil : tr("\(names.joined(separator: "、")) 还没退出（可能在问要不要保存），没有强制结束",
+                                 "Still open (maybe asking to save), not force-quit: \(names.joined(separator: ", "))")
     }
 
     func stopBackground(_ group: BackgroundProcess) async {
@@ -494,7 +503,7 @@ final class MonitorModel {
     }
 
     func stopGPUClient(_ c: GPUClient) {
-        if kill(pid_t(c.pid), SIGTERM) != 0 {
+        if !Protected.mayStop(pid_t(c.pid)) || kill(pid_t(c.pid), SIGTERM) != 0 {
             message = tr("无法结束 \(c.name)", "Couldn't stop \(c.name)")
         }
         gpuClients.removeAll { $0.pid == c.pid }
@@ -553,7 +562,7 @@ final class MonitorModel {
         guard let items = cleanupItems else { return }
         busy = true
         let (freed, failed) = await StorageCleanup.purgeCaches(items)
-        message = tr("已释放 \(formatBytes(freed))", "Freed \(formatBytes(freed))")
+        message = tr("已把 \(formatBytes(freed)) 缓存移到废纸篓，清倒废纸篓后释放空间", "Moved \(formatBytes(freed)) of caches to Trash; empty it to free the space")
             + (failed > 0 ? tr("，\(failed) 个文件正在使用或受保护已跳过", "; skipped \(failed) files in use or protected") : "")
         await scanStorage()
         busy = false
@@ -609,7 +618,7 @@ final class MonitorModel {
 
     func terminateProcess(_ row: ProcessNetworkSampler.Row) {
         if !NetworkTools.terminate(pid: row.pid) {
-            message = tr("无法结束 \(row.name)（系统进程或无权限）", "Couldn't stop \(row.name) (system process or no permission)")
+            message = tr("无法结束 \(row.name)（系统进程、受保护或无权限）", "Couldn't stop \(row.name) (system, protected or no permission)")
         }
         processNetwork.removeAll { $0.pid == row.pid }
     }
@@ -636,7 +645,9 @@ final class MonitorModel {
         await reloadStartupItems()
         stats = MemoryStats.current()
         updateMenuImage()
-        message = tr("已退出 \(apps.count) 个菜单栏应用", "Quit \(apps.count) menu bar apps")
+        let left = apps.filter { !$0.app.isTerminated }
+        message = tr("已退出 \(apps.count - left.count) 个菜单栏应用", "Quit \(apps.count - left.count) menu bar apps")
+            + (stillRunningMessage(left.map(\.name)).map { "；" + $0 } ?? "")
             + (startupOff > 0 ? tr("，关闭了 \(startupOff) 个开机启动", "; turned off \(startupOff) at login") : "")
         busy = false
     }

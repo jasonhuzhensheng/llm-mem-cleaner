@@ -51,7 +51,7 @@ enum McpParam {
 struct McpArgs {
     let raw: [String: Any]
     func string(_ k: String) -> String? { raw[k] as? String }
-    func int(_ k: String) -> Int? { (raw[k] as? Int) ?? (raw[k] as? Double).map(Int.init) ?? (raw[k] as? String).flatMap(Int.init) }
+    func int(_ k: String) -> Int? { (raw[k] as? Int) ?? (raw[k] as? Double).flatMap { Int(exactly: $0.rounded(.towardZero)) } ?? (raw[k] as? String).flatMap(Int.init) }
     func double(_ k: String) -> Double? { (raw[k] as? Double) ?? (raw[k] as? Int).map(Double.init) }
     func bool(_ k: String) -> Bool? { (raw[k] as? Bool) ?? (raw[k] as? String).map { $0 == "true" } }
     func strings(_ k: String) -> [String] { raw[k] as? [String] ?? [] }
