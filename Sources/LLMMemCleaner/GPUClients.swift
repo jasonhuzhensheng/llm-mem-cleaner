@@ -55,7 +55,7 @@ final class GPUClientSampler {
             return GPUClient(pid: pid, name: path.map { ($0 as NSString).lastPathComponent } ?? t.name,
                              gpu: min(share, 1),
                              footprint: AppSampler.rusage(pid_t(pid))?.ri_phys_footprint,
-                             canStop: kill(pid_t(pid), 0) == 0,
+                             canStop: kill(pid_t(pid), 0) == 0 && !Protected.isProtected(pid: pid_t(pid)) && !Protected.isOwnBackend(pid: pid_t(pid)),
                              origin: ProcessOrigin.of(path: path, pid: pid))
         }
         .sorted { $0.gpu > $1.gpu }

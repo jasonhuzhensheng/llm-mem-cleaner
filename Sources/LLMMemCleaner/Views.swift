@@ -108,6 +108,9 @@ struct ContentView: View {
 
 struct AboutView: View {
     @Bindable var model: MonitorModel
+    @State private var gateway = McpKit.isRegisteredWithGateway(name: McpBridge.name)
+    @State private var connecting = false
+    @State private var gatewayNote = ""
 
     static let xURL = URL(string: "https://x.com/HUZHENSHENG")!
     static let repoURL = URL(string: "https://github.com/jasonhuzhensheng/llm-mem-cleaner")!
@@ -176,6 +179,30 @@ struct AboutView: View {
                       "Auto-update (checks every 6 hours; installs and relaunches while the panel is closed)"),
                    isOn: $model.autoUpdate)
                 .toggleStyle(.checkbox).font(.caption)
+
+            Divider()
+            SectionTitle(text: tr("MCP 接入", "MCP"))
+            HStack(spacing: 6) {
+                Circle().fill(gateway ? .green : .gray).frame(width: 8, height: 8)
+                Text(gateway ? tr("已接入 AI网关", "Connected to AI Gateway") : tr("没接入 AI网关", "Not connected to AI Gateway")).font(.callout)
+                Spacer()
+                Button(connecting ? tr("正在接入…", "Connecting…") : gateway ? tr("重新接入", "Reconnect") : tr("接入", "Connect")) {
+                    connecting = true
+                    gatewayNote = ""
+                    Task.detached {
+                        let ok = McpKit.installGateway(name: McpBridge.name, title: "AI内存", version: version)
+                        await MainActor.run {
+                            connecting = false
+                            gateway = McpKit.isRegisteredWithGateway(name: McpBridge.name)
+                            gatewayNote = ok ? tr("接好了。", "Done.") : tr("没接上：AI网关 没有响应，打开它再试。", "Failed: AI Gateway did not respond. Open it and try again.")
+                        }
+                    }
+                }
+                .disabled(connecting)
+            }
+            .controlSize(.small)
+            Text(gatewayNote.isEmpty ? tr("接入后，Claude 和其他 AI 能查内存、清理磁盘。", "Lets Claude and other AIs check memory and clean up disk.") : gatewayNote)
+                .font(.caption).foregroundStyle(.secondary)
 
             Divider()
             SectionTitle(text: tr("源代码", "Source code"))

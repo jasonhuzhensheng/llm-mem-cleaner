@@ -7,6 +7,7 @@ enum Entry {
     static func main() {
         // Before SwiftUI builds anything (MonitorModel, menu bar item): `--mcp` never returns.
         DiskClean.runTrashIfRequested()
+        Protected.runSelfTestIfRequested()
         McpBridge.runIfRequested()
         LLMMemCleanerApp.main()
     }

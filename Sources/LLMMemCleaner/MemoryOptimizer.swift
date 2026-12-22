@@ -110,7 +110,7 @@ enum MemoryOptimizer {
         }
 
         var out: [OptimizeCandidate] = []
-        for m in models where !m.pids.contains(where: { Protected.isProtected(pid: pid_t($0)) }) {
+        for m in models where !m.pids.contains(where: { Protected.isProtected(pid: pid_t($0)) || Protected.isOwnBackend(pid: pid_t($0)) }) {
             let (isIdle, state) = idle(m.pids.map(pid_t.init))
             let label = m.engine ?? m.runtime.rawValue
             // An app's own backend (本地搜索) stops that app's features: only when the user picks it.
@@ -119,10 +119,11 @@ enum MemoryOptimizer {
                 id: "model|" + m.id, title: m.name,
                 detail: owned + tr("\(label) 加载的模型 · \(state)", "Model loaded by \(label) · \(state)"),
                 memory: m.memory ?? m.fileSize ?? 0, action: .unloadModel(m),
-                recommended: isIdle, automatic: isIdle && m.ownerApp == nil))
+                recommended: isIdle && m.ownerApp == nil, automatic: isIdle && m.ownerApp == nil))
         }
         let loadedRuntimes = Set(models.map(\.runtime))
-        for s in services where !loadedRuntimes.contains(s.runtime) && s.memory >= minServiceBytes {
+        for s in services where !loadedRuntimes.contains(s.runtime) && s.memory >= minServiceBytes
+            && !s.pids.contains(where: { Protected.isProtected(pid: pid_t($0)) || Protected.isOwnBackend(pid: pid_t($0)) }) {
             let (isIdle, state) = idle(s.pids.map(pid_t.init))
             out.append(OptimizeCandidate(
                 id: "service|" + s.id, title: s.name,

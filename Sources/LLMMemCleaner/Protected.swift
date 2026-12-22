@@ -30,6 +30,39 @@ enum Protected {
         return isProtected(bundleID: nil, path: executablePath(Int(pid)))
     }
 
+    // MARK: Jason 自己 App 的后台
+
+    /// 正在出图、出视频的后台：结束会丢任务，任何清理都不碰。小写后在「程序路径 + 参数 + 上级 App 名」里找。
+    static let ownBackendMarkers = ["aizuotu", "ai作图", "comfyui"]
+
+    static func isOwnBackend(path: String?, args: [String], owner: String?) -> Bool {
+        let key = ([path ?? "", owner ?? ""] + args).joined(separator: " ").lowercased()
+        return ownBackendMarkers.contains(where: key.contains)
+    }
+
+    /// 只管后台进程；AI作图 的窗口本身照旧在应用列表里退出。
+    static func isOwnBackend(pid: pid_t) -> Bool {
+        if NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular { return false }
+        return isOwnBackend(path: executablePath(Int(pid)), args: MemoryHogs.arguments(pid),
+                            owner: RunningModels.ownerAppName(Int(pid)))
+    }
+
+    /// `--protected-selftest`：核对保护名单，不动任何进程
+    static func runSelfTestIfRequested() {
+        guard CommandLine.arguments.contains("--protected-selftest") else { return }
+        let home = NSHomeDirectory()
+        let cases: [(String, Bool, Bool)] = [
+            ("AI作图 起的 python", isOwnBackend(path: "/usr/bin/python3", args: ["python3", "worker.py"], owner: "AI作图"), true),
+            ("数据目录里的脚本", isOwnBackend(path: "/usr/bin/python3", args: ["python3", home + "/Library/Application Support/AIZuotu/worker.py"], owner: nil), true),
+            ("ComfyUI", isOwnBackend(path: "/opt/python3", args: ["python3", home + "/ComfyUI/main.py"], owner: nil), true),
+            ("别的 python 模型", isOwnBackend(path: "/usr/bin/python3", args: ["python3", "-m", "mlx_lm.server"], owner: nil), false),
+            ("Ollama", isOwnBackend(path: "/Applications/Ollama.app/Contents/Resources/ollama", args: ["ollama", "serve"], owner: "Ollama"), false),
+            ("读得到自己的参数", MemoryHogs.arguments(getpid()).contains("--protected-selftest"), true),
+        ]
+        for c in cases { print((c.1 == c.2 ? "通过 " : "失败 ") + c.0) }
+        exit(cases.allSatisfy { $0.1 == $0.2 } ? 0 : 1)
+    }
+
     // MARK: Network extensions
 
     private static var extensionCache: [String: Bool] = [:]

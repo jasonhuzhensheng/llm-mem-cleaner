@@ -84,19 +84,24 @@ enum MemoryHogs {
 
     /// Python、node 这类解释器在跑哪个脚本。只取脚本文件名，不取参数（参数里可能有口令）。
     static func script(_ pid: pid_t) -> String? {
-        var mib = [CTL_KERN, KERN_PROCARGS2, pid]
-        var size = 0
-        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return nil }
-        var buf = [UInt8](repeating: 0, count: size)
-        guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0, size > 4 else { return nil }
-        let argc = Int(buf.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) })
-        // 开头是参数个数，接着是程序路径和补零，再往后才是各个参数（环境变量排在参数后面，不看）
-        let parts = buf[4..<size].split(separator: 0, omittingEmptySubsequences: true).dropFirst().prefix(argc)
-        for a in parts {
-            let file = (String(decoding: a, as: UTF8.self) as NSString).lastPathComponent
+        for a in arguments(pid) {
+            let file = (a as NSString).lastPathComponent
             if !file.hasPrefix("-"), ["py", "js", "mjs", "sh", "rb"].contains((file as NSString).pathExtension) { return file }
         }
         return nil
+    }
+
+    /// 程序的启动参数。只在内存里比对，不显示、不记录（里面可能有口令）。
+    static func arguments(_ pid: pid_t) -> [String] {
+        var mib = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return [] }
+        var buf = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0, size > 4 else { return [] }
+        let argc = Int(buf.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) })
+        // 开头是参数个数，接着是程序路径和补零，再往后才是各个参数（环境变量排在参数后面，不看）
+        return buf[4..<size].split(separator: 0, omittingEmptySubsequences: true).dropFirst().prefix(argc)
+            .map { String(decoding: $0, as: UTF8.self) }
     }
 
     /// 能不能在这里结束：自己的、不是系统的、不提供网络也不属于 Claude，而且不是 Dock 应用（那些在应用列表里退出）
@@ -104,7 +109,7 @@ enum MemoryHogs {
         let pid = h.biggest
         guard pid > 1, pid != getpid(), kill(pid, 0) == 0, ProcessOrigin.of(pid: Int(pid)) == .user else { return false }
         return NSRunningApplication(processIdentifier: pid)?.activationPolicy != .regular
-            && !Protected.isProtected(pid: pid) && !Protected.isProtected(pid: AppResolver.responsiblePid(pid))
+            && !Protected.isOwnBackend(pid: pid) && !Protected.isProtected(pid: pid) && !Protected.isProtected(pid: AppResolver.responsiblePid(pid))
     }
 }
 
