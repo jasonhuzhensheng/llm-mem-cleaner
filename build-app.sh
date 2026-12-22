@@ -42,8 +42,11 @@ echo "Built $APP"
 if [[ "$1" == "--install" ]]; then
   pkill -f "/MacOS/(LLMMemCleaner|AI内存)" || true
   mkdir -p ~/Applications
-  rm -rf ~/Applications/LLMMemCleaner.app "$HOME/Applications/AI内存.app"  # old name too
-  cp -R "$APP" ~/Applications/
-  open "$HOME/Applications/AI内存.app"
+  # 旧版留一份备份（只留最近一份，更早的进废纸篓），装坏了换回去就行
+  OLD="$HOME/Applications/AI内存.app"
+  for b in "$OLD".bak-*(N) ~/Applications/LLMMemCleaner.app(N); do trash "$b"; done
+  [[ -d "$OLD" ]] && mv "$OLD" "$OLD.bak-$(date +%F)"
+  ditto "$APP" "$OLD"
+  open -g "$HOME/Applications/AI内存.app"
   echo "Installed to ~/Applications/AI内存.app"
 fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AI 磁盘清理：扫描大文件和垃圾目录，用本机 Ollama 模型判断「删除 / 移到外置盘 / 保留」。
+"""AI 磁盘清理：扫描大文件和垃圾目录，经 AI网关（只用自己机器上的模型，不通时用本机 Ollama）判断「删除 / 移到外置盘 / 保留」。
 
 只用 Python 标准库。运行：python3 diskclean.py ，然后浏览器打开 http://127.0.0.1:8765
 - 删除 = 移到废纸篓（可在 Finder 里「放回原处」），不会直接抹掉。
@@ -329,6 +329,23 @@ def ollama_models():
         return []
 
 
+GATEWAY = "gateway"  # 界面里「AI网关」这个选项的值
+
+
+def ai_gateway(content):
+    """经 AI网关的「文字分析」。路径是私密内容，private=True：只交给自己机器上的模型，不出云端。"""
+    import mcp_gateway as gw
+    gw.CALLER = gw.CALLER or "memclean"
+    r = gw.call_capability("文字分析", {"prompt": content}, timeout=600, private=True)
+    if not r.ok:
+        raise ConnectionError(r.error or "AI网关没有返回结果")
+    text = re.sub(r"<think>.*?</think>", "", r.text, flags=re.S)
+    a, b = text.find("{"), text.rfind("}")
+    if a < 0 or b <= a:
+        raise ValueError("AI 返回的不是 JSON")
+    return text[a:b + 1]
+
+
 def ai_batch(model, batch):
     now = time.time()
     payload = [{
@@ -340,16 +357,39 @@ def ai_batch(model, batch):
         "days_unused": int((now - max(it["mtime"], it["atime"])) / 86400),
         "hint": it["hint"],
     } for it in batch]
+    prompt = AI_PROMPT + json.dumps(payload, ensure_ascii=False, indent=1)
+    if model == GATEWAY:
+        try:
+            return clean_results(json.loads(ai_gateway(prompt)))
+        except Exception as e:
+            local = ollama_models()
+            if not local:
+                raise
+            print(f"AI网关这次没成（{type(e).__name__}），改用本机 Ollama 的 {local[0]}", file=sys.stderr, flush=True)
+            model = local[0]
     body = {
         "model": model, "stream": False, "think": False, "format": AI_SCHEMA,
         "options": {"temperature": 0},
-        "messages": [{"role": "user", "content": AI_PROMPT + json.dumps(payload, ensure_ascii=False, indent=1)}],
+        "messages": [{"role": "user", "content": prompt}],
     }
     req = urllib.request.Request(f"{OLLAMA}/api/chat", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=600) as r:
         content = json.load(r)["message"]["content"]
-    return json.loads(content).get("results", [])
+    return clean_results(json.loads(content))
+
+
+def clean_results(data):
+    """只留格式对的：动作认得、理由和把握齐全；其余的那几项由规则补。"""
+    out = []
+    for r in (data.get("results") if isinstance(data, dict) else None) or []:
+        try:
+            if r["action"] in ("delete", "move", "keep"):
+                out.append({"id": str(r["id"]), "action": r["action"], "reason": str(r.get("reason") or "")[:60],
+                            "confidence": min(1.0, max(0.0, float(r.get("confidence") or 0.5)))})
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
 
 
 def rule_fallback(it):
@@ -375,7 +415,7 @@ def analyze(ids, model):
         batch_size = 15
         for n in range(0, len(items), batch_size):
             batch = items[n:n + batch_size]
-            state["ai_progress"] = f"AI 分析中 {n}/{len(items)}（{model or '规则'}）"
+            state["ai_progress"] = f"AI 分析中 {n}/{len(items)}（{'AI网关' if model == GATEWAY else model or '规则'}）"
             results = {}
             if model:
                 try:
@@ -384,7 +424,7 @@ def analyze(ids, model):
                     state["error"] = f"AI 调用失败，已改用规则判断：{e}"
                     # Ollama 没开 / 连不上不算代码问题；返回的格式对不上、解析不了才报
                     if not isinstance(e, (OSError, TimeoutError)):
-                        report_error("磁盘清理 AI 分析", e, "analyze → ai_batch（本机 Ollama /api/chat 返回的结果解析或取字段失败，已改用规则判断）")
+                        report_error("磁盘清理 AI 分析", e, "analyze → ai_batch（AI网关「文字分析」或本机 Ollama 返回的结果解析或取字段失败，已改用规则判断）")
             for it in batch:
                 r = results.get(it["id"])
                 it["ai"] = ({"action": r["action"], "confidence": float(r["confidence"]), "reason": r["reason"],

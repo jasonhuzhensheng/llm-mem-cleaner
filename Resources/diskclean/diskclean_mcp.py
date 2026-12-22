@@ -159,12 +159,15 @@ def list_cleanable(a):
     if dc.state.get("error"):
         raise RuntimeError(dc.state["error"])
     items = sorted(dc.state["items"].values(), key=lambda x: -x["size"])
+    use_ai = a.get("ai") is True
+    if use_ai and items:
+        dc.analyze([it["id"] for it in items[:limit]], dc.GATEWAY)
     out = []
     for it in items:
-        sug = dc.rule_fallback(it)
+        sug = it.get("ai") or dc.rule_fallback(it)
         out.append({"id": it["id"], "path": it["path"], "size": it["size"], "category": it["category"],
                     "is_dir": it["is_dir"], "days_unused": days_unused(it["mtime"], it["atime"]),
-                    "suggest": sug["action"], "reason": sug["reason"], "hint": it["hint"],
+                    "suggest": sug["action"], "reason": sug["reason"], "by": sug.get("by", "rule"), "hint": it["hint"],
                     "duplicate_of": it.get("duplicate_of")})
     dc.APP_DIR.mkdir(exist_ok=True)
     LAST_SCAN.write_text(json.dumps({"time": time.time(), "items": out}, ensure_ascii=False), encoding="utf-8")
@@ -179,10 +182,13 @@ def list_cleanable(a):
              f"共 {H(sum(o['size'] for o in out))}"
              + ("。扫描到时间上限提前停止，结果不完整" if dc.state.get("truncated") else "") + "。"]
     lines.append("；".join(f"{word[k]} {n} 项 {H(s)}" for k, (n, s) in sums.items()))
+    if use_ai:
+        n_ai = sum(1 for o in out if o["by"] == "ai")
+        lines.append(f"AI 给了 {n_ai} 项建议，其余按规则。" + (dc.state.get("error") or ""))
     lines.append("\n[id] 大小 | 类别 | 建议 | 路径 | 说明")
     for o in out[:limit]:
         lines.append(f"[{o['id']}] {H(o['size'])} | {o['category']} | {word[o['suggest']]} | {short(o['path'])}"
-                     f"{'/' if o['is_dir'] else ''} | {o['hint']}")
+                     f"{'/' if o['is_dir'] else ''} | {'AI：' + o['reason'] if o['by'] == 'ai' else o['hint']}")
     if len(out) > limit:
         lines.append(f"… 另有 {len(out) - limit} 项未列出（调大 limit 可看全）")
     lines.append("\n要清理：把 id 或路径传给 trash_items（先预览，带 confirm: true 才移到废纸篓）。")

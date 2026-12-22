@@ -124,7 +124,7 @@ async function api(path, body){
 async function loadInfo(){
   info = await api('/api/info');
   $('roots').value = info.home;
-  $('model').innerHTML = info.models.map(m=>`<option>${esc(m)}</option>`).join('') + '<option value="">不用 AI（仅规则）</option>';
+  $('model').innerHTML = '<option value="gateway">AI网关（自己机器上的模型）</option>' + info.models.map(m=>`<option>${esc(m)}</option>`).join('') + '<option value="">不用 AI（仅规则）</option>';
   $('disk').innerHTML = info.external.length
     ? info.external.map(d=>`<option value="${esc(d.path)}">${esc(d.name)}（剩 ${human(d.free)}）</option>`).join('')
     : '<option value="">未检测到外置盘</option>';
