@@ -84,7 +84,7 @@ FIXED_JUNK = [
     ("Library/Caches/Homebrew", "依赖缓存", False),
 ]
 # 模型权重：由各个 App / 模型库管理，挪走会让程序找不到，所以只提示、不建议直接搬
-MODEL_DIRS = [".ollama/models", ".cache/huggingface", ".lmstudio/models", "Library/Application Support/LM Studio"]
+MODEL_DIRS = [".ollama/models", ".cache/huggingface", "Library/Caches/huggingface", ".lmstudio/models", "Library/Application Support/LM Studio"]
 MODEL_EXTS = {".gguf", ".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".mlmodel", ".onnx"}
 
 EXT_KIND = {
