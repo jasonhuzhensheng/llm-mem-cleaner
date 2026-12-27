@@ -260,7 +260,8 @@ enum Shell {
     struct Result { let status: Int32; let output: String }
 
     /// Runs a binary off the main thread and captures stdout+stderr.
-    static func run(_ exe: String, _ args: [String], path extraPath: String? = nil) async -> Result? {
+    /// timeout：到时间还没结束就结束它（nil = 一直等）。
+    static func run(_ exe: String, _ args: [String], path extraPath: String? = nil, timeout: TimeInterval? = nil) async -> Result? {
         await Task.detached {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: exe)
@@ -275,6 +276,9 @@ enum Shell {
             p.standardOutput = pipe
             p.standardError = pipe
             do { try p.run() } catch { return nil }
+            if let timeout {
+                DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { if p.isRunning { p.terminate() } }
+            }
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             p.waitUntilExit()
             return Result(status: p.terminationStatus, output: String(decoding: data, as: UTF8.self))

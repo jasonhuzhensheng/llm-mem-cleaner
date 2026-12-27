@@ -334,11 +334,20 @@ enum RunningModels {
     }
 
     static func lmStudioLoaded() async -> [LMStudioModel] {
-        guard FileManager.default.isExecutableFile(atPath: lms),
-              let out = await Shell.run(lms, ["ps", "--json"])?.output,
+        // LM Studio 没开时 `lms ps` 会卡 60 秒再报错，拖慢内存概况（菜单管家等 25 秒就显示「网关超时」）。
+        guard FileManager.default.isExecutableFile(atPath: lms), lmStudioRunning(),
+              let out = await Shell.run(lms, ["ps", "--json"], timeout: 5)?.output,
               let start = out.firstIndex(of: "["),
               let data = out[start...].data(using: .utf8) else { return [] }
         return (try? JSONDecoder().decode([LMStudioModel].self, from: data)) ?? []
+    }
+
+    /// LM Studio 的 App 或它的后台服务在跑。
+    static func lmStudioRunning() -> Bool {
+        AppSampler.allPIDs().contains { pid in
+            guard pid > 0, let path = executablePath(Int(pid)) else { return false }
+            return path.contains("/LM Studio.app/") || path.contains("/.lmstudio/") || path.contains("/.cache/lm-studio/")
+        }
     }
 
     // MARK: - Helpers
