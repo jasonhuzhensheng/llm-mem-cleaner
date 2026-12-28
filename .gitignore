@@ -3,3 +3,4 @@ build/
 *.app
 freezeguard/FreezeGuardProbe
 __pycache__/
+docs/promo/
