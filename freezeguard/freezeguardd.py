@@ -366,6 +366,8 @@ class Guard:
         self.last_action = 0
         self.last_blackbox = 0
         self.last_loop = now()
+        self.last_wall, self.last_mono = now(), time.monotonic()
+        self.woke_at = now()      # 守护刚启动（开机）之前的空档也不算卡死
         self.ui_stuck_since = None
         self.killed_during_stall = False
 
@@ -377,8 +379,18 @@ class Guard:
         start = self.since.setdefault(key, now())
         return now() - start >= need
 
+    def check_sleep(self):
+        """墙上时间比 monotonic（macOS 睡眠时不走）多走的那段就是睡眠：睡着的时间不算屏幕卡死。"""
+        t, mono = now(), time.monotonic()
+        if (t - self.last_wall) - (mono - self.last_mono) > 1:
+            self.woke_at = t
+            self.since.clear()
+            self.ui_stuck_since = None
+        self.last_wall, self.last_mono = t, mono
+
     # -- 心跳
     def ui_stall_seconds(self):
+        self.check_sleep()
         hb = load_json(HEARTBEAT, None)
         if not hb:
             return 0
@@ -388,10 +400,10 @@ class Guard:
             return 0
         if t - hb.get("written_at", 0) > 15:
             # 写心跳的线程也停了：整个用户会话卡住
-            return t - hb.get("last_ok", t)
+            return max(0, t - max(hb.get("last_ok", t), self.woke_at))
         started = hb.get("probe_started", 0)
         if hb.get("in_flight") and started:
-            return t - started
+            return max(0, t - max(started, self.woke_at))
         return 0
 
     # -- 黑匣子
@@ -468,6 +480,7 @@ class Guard:
         if t - self.last_loop > 20:          # 刚从睡眠醒来，清掉计时
             self.since.clear()
             self.ui_stuck_since = None
+        self.check_sleep()
         self.last_loop = t
 
         pressure, free_pct, swap_used = memory_state()
